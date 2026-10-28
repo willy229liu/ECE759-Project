@@ -76,7 +76,7 @@ A missing backend must produce a clear error. The windowed viewer already consum
 
 The Make build, CMake/Ninja desktop build, numerical tests, CLI tests, API example, PNG export, and a `256^3`-volume smoke render were checked locally on Apple Silicon. The native OpenGL app was launched and inspected with a functioning FPS panel and pause/resume controls. Animated frames produced different pixel hashes; paused frames matched exactly. CMake uses a Release build with the command-line Apple Clang compiler. The separate Make path defaults to `-O3 -std=c++17 -Wall -Wextra -Wpedantic`.
 
-The Windows/MSVC build configuration and GitHub Actions workflow are prepared but have not been executed in this session. No Euler run, OpenMP backend, CUDA compilation, or CUDA device execution has been verified.
+The Windows/MSVC build configuration is prepared but has not yet been verified on Windows. No Euler run, OpenMP backend, CUDA compilation, or CUDA device execution has been verified.
 
 Reference documentation for later work:
 

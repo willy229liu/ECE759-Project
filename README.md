@@ -34,7 +34,7 @@ ctest --test-dir build-win -C Release --output-on-failure
 .\build-win\Release\fog_viewer.exe
 ```
 
-The same C++ sources and CMake configuration are used on all platforms. Windows compilation has a prepared GitHub Actions workflow but has not yet been executed or graphically tested in this session. No Windows executable is claimed as validated.
+The same C++ sources and CMake configuration are used on all platforms. The Windows/MSVC build instructions are provided above; Windows compilation and graphical execution have not yet been verified.
 
 ### Controls
 
