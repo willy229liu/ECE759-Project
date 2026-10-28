@@ -1,0 +1,4 @@
+# No third-party Python packages are required.
+# scripts/ppm_to_png.py and tests/test_cli.py use only the Python 3 standard library.
+# Headless build: a C++17 compiler and Make (or CMake >= 3.24).
+# Desktop build: see requirements-build.txt and CMakeLists.txt for pinned build dependencies.

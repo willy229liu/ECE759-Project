@@ -1,0 +1,3 @@
+# Optional command-line build tools, installed into a virtual environment.
+cmake==3.31.6
+ninja==1.11.1.3

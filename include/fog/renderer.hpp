@@ -1,0 +1,67 @@
+#pragma once
+
+#include "fog/volume.hpp"
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace fog {
+
+struct Camera {
+    Vec3 origin{3.0f, 1.4f, 3.2f};
+    Vec3 target{0, 0, 0};
+    Vec3 up{0, 1, 0};
+    float vertical_fov_degrees = 42;
+};
+
+struct Scene {
+    explicit Scene(DensityVolume density) : volume(std::move(density)) {}
+    DensityVolume volume;
+    Bounds bounds;
+    Camera camera;
+    Vec3 albedo{0.88f, 0.94f, 1.0f};
+    Vec3 light_radiance{7.0f, 6.3f, 5.3f};
+    Vec3 direction_to_light{-0.6f, 0.8f, 0.4f};
+    float phase_g = 0.25f;
+    bool ground = true;
+    // Viewer-only deformation of the precomputed density field. Zero is the static reference.
+    Vec3 density_offset{};
+};
+
+struct RenderSettings {
+    int width = 640;
+    int height = 360;
+    float step_size = 0.025f; // world units; the box side length is 2
+    float extinction = 3.0f;
+};
+
+struct Image {
+    int width = 0, height = 0;
+    std::vector<Vec3> pixels; // linear RGB, top row first
+};
+struct RenderStats { double render_ms = 0; int cpu_threads = 1; };
+
+class Renderer {
+public:
+    virtual ~Renderer() = default;
+    virtual const char* name() const = 0;
+    virtual RenderStats render(const Scene&, const RenderSettings&, Image&) = 0;
+};
+
+// Current implementation: "cpu" only. Unknown/unavailable backends throw.
+std::unique_ptr<Renderer> make_renderer(const std::string& backend = "cpu");
+void validate(const Scene&, const RenderSettings&);
+
+// Shared numerical model, also exposed for analytical correctness checks.
+float phase_henyey_greenstein(float cosine, float g);
+Vec3 integrate_volume(const Ray&, VolumeView, const Bounds&, const RenderSettings&,
+                      Vec3 source_radiance, Vec3 background, float max_distance = 1.0e30f,
+                      Vec3 density_offset = {});
+
+std::vector<unsigned char> display_rgb8(const Image&, float exposure = 1);
+void write_ppm(const Image&, const std::string& path, float exposure = 1);
+void write_png(const Image&, const std::string& path, float exposure = 1);
+void write_pfm(const Image&, const std::string& path);
+
+} // namespace fog
