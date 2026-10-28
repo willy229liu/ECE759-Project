@@ -49,12 +49,6 @@ if(FOG_BUILD_VIEWER)
   else()
     target_compile_options(fog_viewer PRIVATE -Wall -Wextra -Wpedantic)
   endif()
-  if(APPLE)
-    set_target_properties(fog_viewer PROPERTIES MACOSX_BUNDLE TRUE
-      MACOSX_BUNDLE_BUNDLE_NAME "Fog Lab"
-      MACOSX_BUNDLE_GUI_IDENTIFIER "edu.wisc.ece759.foglab"
-      MACOSX_BUNDLE_SHORT_VERSION_STRING "0.2.0")
-  endif()
 endif()
 
 include(CTest)

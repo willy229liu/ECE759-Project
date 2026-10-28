@@ -27,6 +27,8 @@ The current CPU implementation uses an ordinary nested loop. It creates no rende
 
 The desktop uses CMake with GLFW 3.4 and Dear ImGui 1.91.9b. It uses neither an Xcode project nor macOS-only viewer code. GLFW handles platform-specific window/input implementation internally. Windows builds use the same app sources with MSVC; compiler metadata also handles MSVC without relying on Clang's `__VERSION__` macro.
 
+The user-facing entry point on all platforms is `scripts/run_viewer.py`. It provisions pinned build tools in a local virtual environment if CMake is unavailable, handles incremental compilation, and runs the viewer from the build directory. Native compilation artifacts are internal to this launch flow; application-bundle and standalone-executable packaging are not part of the project workflow.
+
 The interactive app defaults to automatic camera orbit and smoothly deformed density sampling. The deformation is a displacement multiplied by `64*u.x*(1-u.x)*u.y*(1-u.y)*u.z*(1-u.z)`, so it vanishes at all box faces. The density grid remains precomputed. Zero displacement preserves the static CPU reference. This is an optional animation for the app, not a fluid simulation or a setting to mix into fixed-workload performance comparisons. The viewer exposes light intensity; its default light differs from the headless preset for visibility.
 
 ## Numerical conventions

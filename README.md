@@ -5,36 +5,25 @@ The app renders animated volumetric fog on **one CPU thread**, with an interacti
 
 ## Run the desktop app
 
-The desktop build uses **C++17 + CMake + GLFW + Dear ImGui**, with no Xcode project. CMake downloads fixed, hash-checked dependency versions on the first desktop build. See `THIRD_PARTY.md` for versions and licenses.
-
-On this Mac, the already-built app can be launched with:
+Use the same Python entry point on every platform. From the project root:
 
 ```sh
-./build-app/fog_viewer.app/Contents/MacOS/fog_viewer
-```
-
-For a fresh command-line build on macOS or Linux:
-
-```sh
-python3 -m venv .venv-build
-.venv-build/bin/python -m pip install -r requirements-build.txt
+# macOS / Linux
 python3 scripts/run_viewer.py
 ```
 
-If CMake and a C++17 compiler are already installed, `python3 scripts/run_viewer.py` is sufficient. The launcher configures CMake, builds the app, and starts it. macOS compilation uses the command-line compiler and SDK, without opening Xcode. On Linux, install the OpenGL/window-system development packages required by GLFW; the current CMake build uses GLFW's X11 and Wayland defaults.
-
-### Windows / MSVC
-
-Install Visual Studio 2022 or its Build Tools with **Desktop development with C++**, the Windows SDK, and CMake. In PowerShell at the project root:
-
 ```powershell
-cmake -S . -B build-win -G "Visual Studio 17 2022" -A x64 -DFOG_BUILD_VIEWER=ON
-cmake --build build-win --config Release --parallel 2
-ctest --test-dir build-win -C Release --output-on-failure
-.\build-win\Release\fog_viewer.exe
+# Windows
+python scripts/run_viewer.py
 ```
 
-The same C++ sources and CMake configuration are used on all platforms. The Windows/MSVC build instructions are provided above; Windows compilation and graphical execution have not yet been verified.
+The launcher prepares the build, compiles any changes, and opens the viewer. If CMake is missing, it installs the pinned build tools into the project's `.venv-build` automatically. The first run also downloads fixed, hash-checked GLFW and Dear ImGui sources. Later launches reuse the local build. See `THIRD_PARTY.md` for dependency versions and licenses.
+
+One-time prerequisites are Python 3 and a C++17 compiler with the platform SDK. On Windows, install Visual Studio 2022 Build Tools with **Desktop development with C++**; CMake finds MSVC without opening Visual Studio. On macOS, command-line developer tools are sufficient. On Linux, install your compiler and GLFW's OpenGL/X11/Wayland development dependencies.
+
+The script is the user-facing entry point. Compilation artifacts stay under `build-app`; there is no application-bundle or standalone-executable packaging step. Windows naturally produces an internal native executable for the C++ renderer, which the script locates and starts automatically.
+
+Windows compilation and graphical execution have not yet been verified on a Windows machine.
 
 ### Controls
 
