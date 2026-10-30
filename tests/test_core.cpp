@@ -78,6 +78,11 @@ int main() {
         for (std::size_t i = 0; i < a.pixels.size(); ++i)
             if (a.pixels[i].x != b.pixels[i].x) ++changed;
         check(changed > 20, "density animation changes rendered pixels");
+        auto layered = fog::make_scene(16, "layered");
+        const auto span = layered.bounds.upper-layered.bounds.lower;
+        check(span.x*span.y*span.z > 8, "layered fog has a larger world-space extent");
+        cpu->render(layered, settings, b);
+        for (const auto pixel : b.pixels) check(fog::finite(pixel), "expanded layered fog remains finite");
         fog::FrameMeter meter;
         for (int i = 0; i < 25; ++i) meter.record(0.02);
         near(static_cast<float>(meter.fps()), 50, 1e-4f, "FPS uses total frame periods");

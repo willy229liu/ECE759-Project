@@ -4,6 +4,16 @@
 
 namespace fog {
 
+Scene make_scene(int volume_size, const std::string& preset, float density_scale) {
+    Scene scene{make_volume(volume_size, preset, density_scale)};
+    if (preset == "layered") {
+        scene.bounds = {{-2.0f,-1.0f,-2.0f}, {2.0f,2.2f,2.0f}};
+        scene.camera.origin = {4.1f,2.3f,4.6f};
+        scene.camera.target = {0,0.45f,0};
+    }
+    return scene;
+}
+
 void validate(const Scene& scene, const RenderSettings& settings) {
     if (!finite(scene.density_offset)) throw std::invalid_argument("Density offset must be finite.");
     if (settings.width < 1 || settings.width > 8192 || settings.height < 1 || settings.height > 8192)

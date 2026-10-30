@@ -17,8 +17,12 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
+constexpr int render_widths[] = {320,640,960,1280};
+constexpr int volume_sizes[] = {64,128,256};
+const char* const scene_names[] = {"layered","fog","uniform","empty"};
 struct Options {
     std::string backend = "cpu", capture, stats;
+    std::string workload = "comparison";
     std::filesystem::path output_dir;
     int frames = 0;
     bool paused = false;
@@ -37,6 +41,7 @@ Options options(int argc, char** argv) {
         if (i+1 == argc) throw std::invalid_argument("Missing value for " + key);
         const std::string value = argv[++i];
         if (key == "--backend") o.backend = value;
+        else if (key == "--workload") o.workload = value;
         else if (key == "--capture") o.capture = value;
         else if (key == "--stats") o.stats = value;
         else if (key == "--output-dir") o.output_dir = value;
@@ -46,6 +51,8 @@ Options options(int argc, char** argv) {
             if (end != value.size() || o.frames < 1) throw std::invalid_argument("Frames must be a positive integer.");
         } else throw std::invalid_argument("Unknown option: " + key);
     }
+    if (o.workload != "comparison" && o.workload != "preview")
+        throw std::invalid_argument("Workload must be comparison or preview.");
     return o;
 }
 
@@ -70,11 +77,21 @@ void theme() {
     s.Colors[ImGuiCol_TextDisabled] = {0.48f,0.59f,0.67f,1};
 }
 
-struct Sample { double render_ms, call_ms, work_ms, simulation_time; std::uint64_t hash; };
+struct Sample {
+    double render_ms = 0, call_ms = 0, work_ms = 0, simulation_time = 0;
+    double frame_period_ms = 0, viewer_fps = 0;
+    int width = 0, height = 0, volume_size = 0;
+    float step_size = 0, fog_size = 1;
+    const char* scene_name = "layered";
+    std::uint64_t hash = 0;
+};
 
 struct App {
-    explicit App(const Options& o) : renderer(fog::make_renderer(o.backend)), paused(o.paused) {}
-    fog::Scene scene{fog::make_volume(64)};
+    explicit App(const Options& o) : renderer(fog::make_renderer(o.backend)), paused(o.paused) {
+        apply_workload(o.workload == "comparison" ? 1 : 0);
+    }
+    fog::Scene scene = fog::make_scene(64, "layered");
+    fog::Bounds base_bounds = scene.bounds;
     fog::RenderSettings settings;
     std::unique_ptr<fog::Renderer> renderer;
     fog::Image image;
@@ -82,29 +99,50 @@ struct App {
     fog::RenderStats render_stats;
     float yaw = 0.753f, pitch = 0.309f, distance = 4.6f, exposure = 1.3f;
     float light_intensity = 11.0f;
+    float fog_size = 1;
     double time = 0;
     bool paused = false, orbit = true, animate = true;
-    int quality = 1, volume = 0, preset = 0;
+    int quality = 1, volume = 0, preset = 0, workload = 1;
     std::string status = "Drag the scene to look around.";
     double notice_until = 0;
-    void reset_camera() { yaw = 0.753f; pitch = 0.309f; distance = 4.6f; }
+    void reset_camera() {
+        yaw = 0.753f; pitch = 0.309f; distance = preset == 0 ? 6.5f : 4.6f;
+        scene.camera.target = preset == 0 ? fog::Vec3{0,0.45f,0} : fog::Vec3{};
+    }
     void regenerate() {
-        const int sizes[] = {64,128,256};
-        const char* presets[] = {"fog","uniform","empty"};
-        scene.volume = fog::make_volume(sizes[volume], presets[preset]);
+        scene.volume = fog::make_volume(volume_sizes[volume], scene_names[preset]);
+    }
+    void select_scene() {
+        scene = fog::make_scene(volume_sizes[volume], scene_names[preset]);
+        base_bounds = scene.bounds;
+        fog_size = 1;
+        reset_camera();
+    }
+    void apply_workload(int selection) {
+        workload = selection;
+        if (selection == 2) return;
+        preset = 0;
+        quality = selection == 1 ? 1 : 0;
+        volume = selection == 1 ? 2 : 0;
+        settings.step_size = selection == 1 ? 0.0125f : 0.05f;
+        settings.extinction = 3;
+        time = 0;
+        select_scene();
     }
     void tick(double dt) {
         if (!paused) {
             time += dt;
             if (orbit) yaw += static_cast<float>(dt)*0.18f;
         }
-        scene.camera.origin = {distance*std::cos(pitch)*std::sin(yaw), distance*std::sin(pitch),
+        scene.camera.origin = scene.camera.target + fog::Vec3{distance*std::cos(pitch)*std::sin(yaw), distance*std::sin(pitch),
                                distance*std::cos(pitch)*std::cos(yaw)};
+        scene.bounds.lower = {base_bounds.lower.x*fog_size, base_bounds.lower.y, base_bounds.lower.z*fog_size};
+        scene.bounds.upper = {base_bounds.upper.x*fog_size,
+            base_bounds.lower.y+(base_bounds.upper.y-base_bounds.lower.y)*fog_size, base_bounds.upper.z*fog_size};
         scene.density_offset = animate ? fog::Vec3{0.14f*static_cast<float>(std::sin(time*0.75)),
             0.08f*static_cast<float>(std::sin(time*0.53)), 0.12f*static_cast<float>(std::sin(time*0.63))} : fog::Vec3{};
         scene.light_radiance = {light_intensity, light_intensity*0.97f, light_intensity*0.90f};
-        const int widths[] = {320,640,960};
-        settings.width = widths[quality]; settings.height = settings.width*9/16;
+        settings.width = render_widths[quality]; settings.height = settings.width*9/16;
     }
 };
 
@@ -144,7 +182,7 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
             app.pitch = std::clamp(app.pitch+io.MouseDelta.y*0.006f, -0.1f, 1.3f);
             app.orbit = false;
         }
-        app.distance = std::clamp(app.distance*std::exp(-io.MouseWheel*0.12f), 2.3f, 10.0f);
+        app.distance = std::clamp(app.distance*std::exp(-io.MouseWheel*0.12f), 2.3f, 14.0f);
     }
     ImGui::EndChild(); ImGui::SameLine(0,14);
     ImGui::BeginChild("Controls", {panel_width, available.y-31}, true);
@@ -156,6 +194,7 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
     ImGui::Text("Render    %6.2f ms", app.render_stats.render_ms);
     if (app.render_stats.cpu_threads > 0) ImGui::TextDisabled("CPU render threads: %d", app.render_stats.cpu_threads);
     ImGui::TextDisabled("%d x %d  |  %d^3 volume", app.settings.width, app.settings.height, app.scene.volume.size());
+    ImGui::TextDisabled("%s workload", app.workload == 0 ? "Preview" : app.workload == 1 ? "Comparison" : "Custom");
     section("PLAYBACK");
     if (ImGui::Button(app.paused ? "Resume  [Space]" : "Pause   [Space]", {-1,0})) app.paused = !app.paused;
     ImGui::Checkbox("Orbit camera", &app.orbit);
@@ -163,7 +202,11 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
     if (ImGui::Button("Reset camera  [R]", {-1,0})) app.reset_camera();
     section("SCENE");
     ImGui::SetNextItemWidth(-1);
-    if (ImGui::Combo("##preset", &app.preset, "Cloudy fog\0Uniform fog\0Empty / background\0")) app.regenerate();
+    if (ImGui::Combo("##preset", &app.preset, "Layered fog / Large\0Cloudy fog / Original\0Uniform fog\0Empty / background\0")) {
+        app.select_scene(); app.workload = 2;
+    }
+    ImGui::TextDisabled("Fog size"); ImGui::SetNextItemWidth(-1);
+    if (ImGui::SliderFloat("##fog-size", &app.fog_size, 0.7f, 1.8f, "%.2fx")) app.workload = 2;
     ImGui::TextDisabled("Fog extinction"); ImGui::SetNextItemWidth(-1);
     ImGui::SliderFloat("##extinction", &app.settings.extinction, 0, 8, "%.2f");
     ImGui::TextDisabled("Light intensity"); ImGui::SetNextItemWidth(-1);
@@ -172,11 +215,15 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
     ImGui::SliderFloat("##exposure", &app.exposure, 0.3f, 3, "%.2f");
     section("QUALITY");
     ImGui::SetNextItemWidth(-1);
-    ImGui::Combo("##quality", &app.quality, "320 x 180 / Fast\0 640 x 360 / Balanced\0 960 x 540 / Fine\0");
+    if (ImGui::Combo("##workload", &app.workload, "Preview / Fast\0Comparison / CPU load\0Custom\0")) app.apply_workload(app.workload);
     ImGui::SetNextItemWidth(-1);
-    if (ImGui::Combo("##volume", &app.volume, "64^3 density grid\0 128^3 density grid\0 256^3 density grid\0")) app.regenerate();
+    if (ImGui::Combo("##quality", &app.quality, "320 x 180\0 640 x 360\0 960 x 540\0 1280 x 720\0")) app.workload = 2;
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::Combo("##volume", &app.volume, "64^3 density grid\0 128^3 density grid\0 256^3 density grid\0")) {
+        app.regenerate(); app.workload = 2;
+    }
     ImGui::TextDisabled("Ray step (world units)"); ImGui::SetNextItemWidth(-1);
-    ImGui::SliderFloat("##step", &app.settings.step_size, 0.0125f, 0.07f, "%.4f");
+    if (ImGui::SliderFloat("##step", &app.settings.step_size, 0.005f, 0.07f, "%.4f")) app.workload = 2;
     section("EXPORT");
     if (ImGui::Button("Save PNG", {-1,0})) {
         try {
@@ -215,12 +262,17 @@ void write_stats(const Options& o, const App& app, const std::vector<Sample>& sa
     out.exceptions(std::ios::badbit | std::ios::failbit);
     out << std::setprecision(10) << "{\n  \"backend\": \"" << app.renderer->name()
         << "\", \"render_threads\": " << app.render_stats.cpu_threads << ",\n"
+        << "  \"initial_workload\": " << std::quoted(o.workload) << ",\n"
         << "  \"fps_definition\": \"rolling start-to-start frame period, including presentation and pacing\",\n"
         << "  \"frames\": [\n";
     for (std::size_t i = 0; i < samples.size(); ++i) {
         const auto& s = samples[i];
         out << "    {\"render_ms\": " << s.render_ms << ", \"render_call_ms\": " << s.call_ms
             << ", \"frame_work_ms\": " << s.work_ms << ", \"simulation_time\": " << s.simulation_time
+            << ", \"frame_period_ms\": " << s.frame_period_ms << ", \"viewer_fps\": " << s.viewer_fps
+            << ", \"width\": " << s.width << ", \"height\": " << s.height
+            << ", \"volume_size\": " << s.volume_size << ", \"step_size\": " << s.step_size
+            << ", \"fog_size\": " << s.fog_size << ", \"scene\": \"" << s.scene_name << "\""
             << ", \"image_hash\": \"" << s.hash << "\"}" << (i+1 == samples.size() ? "\n" : ",\n");
     }
     out << "  ]\n}\n";
@@ -236,6 +288,7 @@ int run(const Options& opts, GLFWwindow* window) {
     while (!glfwWindowShouldClose(window)) {
         const auto start = Clock::now();
         const double period = std::chrono::duration<double>(start-previous).count();
+        const double measured_period_ms = first ? 0 : period*1000;
         previous = start;
         if (!first) app.meter.record(period);
         glfwPollEvents();
@@ -243,11 +296,16 @@ int run(const Options& opts, GLFWwindow* window) {
         if (glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
             glfwWaitEventsTimeout(0.05); first = true; continue;
         }
-        app.tick(first ? 0 : std::min(period, 0.1));
+        app.tick(first ? 0 : std::min(period, 0.5));
         first = false;
         const auto render_start = Clock::now();
         app.render_stats = app.renderer->render(app.scene, app.settings, app.image);
         const double call_ms = std::chrono::duration<double, std::milli>(Clock::now()-render_start).count();
+        Sample sample;
+        sample.render_ms = app.render_stats.render_ms; sample.call_ms = call_ms; sample.simulation_time = app.time;
+        sample.frame_period_ms = measured_period_ms; sample.viewer_fps = app.meter.fps();
+        sample.width = app.image.width; sample.height = app.image.height; sample.volume_size = app.scene.volume.size();
+        sample.step_size = app.settings.step_size; sample.fog_size = app.fog_size; sample.scene_name = scene_names[app.preset];
         presenter.upload(app.image, app.exposure);
         ImGui_ImplOpenGL2_NewFrame(); ImGui_ImplGlfw_NewFrame(); ImGui::NewFrame();
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) glfwSetWindowShouldClose(window, GLFW_TRUE);
@@ -262,8 +320,9 @@ int run(const Options& opts, GLFWwindow* window) {
         if (!opts.stats.empty()) {
             std::uint64_t hash = 14695981039346656037ull;
             for (unsigned char value : presenter.rgb8()) { hash ^= value; hash *= 1099511628211ull; }
-            samples.push_back({app.render_stats.render_ms, call_ms,
-                std::chrono::duration<double, std::milli>(Clock::now()-start).count(), app.time, hash});
+            sample.hash = hash;
+            sample.work_ms = std::chrono::duration<double, std::milli>(Clock::now()-start).count();
+            samples.push_back(sample);
         }
         ++frame;
         if (opts.frames && frame >= opts.frames) break;
@@ -281,7 +340,8 @@ int main(int argc, char** argv) {
         if (argc == 2 && std::string(argv[1]) == "--help") {
             std::cout << "Fog Lab: shared OpenGL viewer for the Renderer API\n"
                       << "Options: --backend cpu --paused --frames N --capture PATH.png\n"
-                      << "         --stats PATH.json --output-dir DIR\n";
+                      << "         --stats PATH.json --output-dir DIR\n"
+                      << "         --workload comparison|preview (default comparison)\n";
             return 0;
         }
         const Options opts = options(argc, argv);

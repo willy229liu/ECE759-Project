@@ -36,7 +36,7 @@ void help() {
     std::cout << R"(Single-threaded CPU volumetric fog renderer
 Usage: fog_render [options]
   --backend cpu                 Only the serial CPU backend is implemented
-  --scene fog|empty|uniform      Deterministic density preset (default fog)
+  --scene fog|layered|empty|uniform  Density preset (default fog)
   --camera angled|front         Fixed camera preset (default angled)
   --width N --height N          Image dimensions (default 640 x 360)
   --volume-size N               Cubic density grid, 2..512 (default 64)
@@ -144,7 +144,7 @@ int main(int argc, char** argv) {
         const Options o = parse(argc, argv);
         auto renderer = fog::make_renderer(o.backend);
         const auto setup_start = Clock::now();
-        fog::Scene scene{fog::make_volume(o.volume_size, o.scene, o.density)};
+        fog::Scene scene = fog::make_scene(o.volume_size, o.scene, o.density);
         scene.ground = o.ground;
         if (o.camera == "front") scene.camera.origin = {0, 0.15f, 3.4f};
         fog::validate(scene, o.render);

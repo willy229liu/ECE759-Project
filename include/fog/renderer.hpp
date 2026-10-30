@@ -29,6 +29,8 @@ struct Scene {
     Vec3 density_offset{};
 };
 
+Scene make_scene(int volume_size = 64, const std::string& preset = "fog", float density_scale = 1);
+
 struct RenderSettings {
     int width = 640;
     int height = 360;

@@ -63,6 +63,13 @@ with tempfile.TemporaryDirectory(prefix="fog-tests-") as directory:
     assert pfm.read_bytes() == empty
     run(*base, "--scene", "uniform", "--camera", "front", "--no-ground")
     assert pfm.read_bytes() != original_pfm
+    run(*base, "--scene", "layered")
+    layered = pfm.read_bytes()
+    run(*base, "--scene", "layered", "--density", 0)
+    layered_background = pfm.read_bytes()
+    assert layered != layered_background
+    run(*base, "--scene", "layered", "--extinction", 0)
+    assert pfm.read_bytes() == layered_background
 
     spec = importlib.util.spec_from_file_location("png", root / "scripts/ppm_to_png.py")
     png = importlib.util.module_from_spec(spec)

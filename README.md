@@ -25,6 +25,25 @@ The script is the user-facing entry point. Compilation artifacts stay under `bui
 
 Windows compilation and graphical execution have not yet been verified on a Windows machine.
 
+### Workloads
+
+Normal startup now selects **Comparison**: larger layered fog with enough sampling work to make the single-thread CPU renderer visibly slow. The same command still opens the app:
+
+```sh
+python3 scripts/run_viewer.py
+```
+
+| Workload | Image | Density grid | Ray step |
+| --- | --- | --- | --- |
+| Comparison (default) | 640 x 360 | 256^3 | 0.0125 |
+| Preview | 320 x 180 | 64^3 | 0.05 |
+
+The layered scene contains eight overlapping cloud plumes and three wavy fog bands. Its bounding volume spans `4 x 3.2 x 4` world units, compared with `2 x 2 x 2` for the original scene. The **Fog size** slider can expand it further. The lighting model remains the existing simple directional source.
+
+Select Preview under **Quality**, or launch with `python3 scripts/run_viewer.py --workload preview` for faster interaction. Changing the resolution, density grid, step, scene, or fog size selects Custom settings.
+
+In a local Apple M5 pilot on October 30, 2026, the default animated app measured about **4.9 FPS** with a CPU render median of **196 ms/frame**, after discarding the first two of twelve frames. These are local exploratory results; performance varies with hardware, view, and settings. The heavier workload increases actual ray-marching work, with no added delay or 10-FPS cap. Future CPU/GPU comparisons must hold the scene, camera, animation state, grid, resolution, and step fixed. See `docs/cpu_workload.md` for measurement details.
+
 ### Controls
 
 | Control | Action |
@@ -35,7 +54,8 @@ Windows compilation and graphical execution have not yet been verified on a Wind
 | R / Reset camera | Restore the starting camera |
 | Orbit camera / Animate fog | Toggle camera motion and density deformation independently |
 | Scene, extinction, light, exposure | Change the scene and appearance live |
-| Quality controls | Change render resolution, volume size, and ray step |
+| Fog size | Expand or shrink the fog bounds while keeping the bottom fixed |
+| Quality controls | Switch Comparison/Preview, or change resolution, grid size, and ray step |
 | Save PNG | Save the rendered image under `Pictures/FogLab` in the user directory |
 | Esc | Close the app |
 
@@ -57,7 +77,7 @@ GPU Renderer* ─┘                                  │
 
 Only the CPU backend is implemented today. A future CUDA renderer will return the same `Image` and use this existing display and FPS code. GPU event timing, when added, will be a separate backend measurement. OpenGL can use the graphics driver for presentation; all current density sampling and ray marching happen on the calling CPU thread.
 
-For repeatable app smoke checks with a desktop display:
+For app smoke checks with a desktop display:
 
 ```sh
 python3 scripts/run_viewer.py --frames 20 --capture outputs/live.png --stats outputs/live.json
@@ -148,7 +168,7 @@ Applications receive a common `Image` containing **linear floating-point RGB**, 
 
 The directional source is deliberately simple. Light-path shadow marching, multiple scattering, and fluid simulation are not implemented. The headless reference is static; temporal deformation is opt-in through the viewer's scene state. The floor is only a depth cue and clips integration when it occludes the volume.
 
-The default density grid is `64^3` for a quick start. Select `--volume-size 256` for the proposal workload. The box spans `[-1,1]^3`; `--step-size` is measured in these world units. The two final experimental step sizes still need to be selected in a pilot run.
+The headless CLI retains a default `64^3` grid and the original `[-1,1]^3` fog box. Select `--scene layered --volume-size 256 --step-size 0.0125` for the larger layered workload. Step size is measured in world units. The viewer uses the Comparison settings above by default. The final CUDA experimental step sizes still need an Euler pilot run.
 
 ## Output and timing
 
@@ -157,7 +177,7 @@ The default density grid is `64^3` for a quick start. Select `--volume-size 256`
 | `.ppm` | 8-bit RGB after exponential exposure mapping and gamma 2.2 display encoding |
 | `.png` | Native lossless PNG export; the standard-library PPM conversion helper also remains available |
 | `.pfm` | Optional 32-bit linear RGB, suitable for future CPU/GPU error comparisons |
-| `.json` | Settings, compiler version, raw timing samples, median, and IQR |
+| `.json` | Headless settings/timing summary, or viewer per-frame settings, frame periods, FPS, and render times |
 
 PFM uses little-endian float RGB and bottom-to-top rows. Compare future backend outputs in linear RGB before tone mapping or quantization.
 

@@ -31,13 +31,15 @@ The user-facing entry point on all platforms is `scripts/run_viewer.py`. It prov
 
 The interactive app defaults to automatic camera orbit and smoothly deformed density sampling. The deformation is a displacement multiplied by `64*u.x*(1-u.x)*u.y*(1-u.y)*u.z*(1-u.z)`, so it vanishes at all box faces. The density grid remains precomputed. Zero displacement preserves the static CPU reference. This is an optional animation for the app, not a fluid simulation or a setting to mix into fixed-workload performance comparisons. The viewer exposes light intensity; its default light differs from the headless preset for visibility.
 
+Normal startup now uses the larger `layered` scene and Comparison workload: `640 x 360`, `256^3`, and step `0.0125`. Eight plumes and three fog bands occupy a `4 x 3.2 x 4` world-space box. Preview remains available for faster interaction. Lighting is unchanged. The original static scene and CLI defaults remain available. See `cpu_workload.md` for the local pilot and timing boundaries. Viewer frame statistics now retain both actual frame periods/FPS and the settings used for each rendered frame.
+
 ## Numerical conventions
 
 - All stored density and rendering arithmetic use `float`; timing and summary statistics use `double`.
 - Rays have normalized directions and sample pixel centers. Image row zero is the top row.
 - Grid index `(x,y,z)` maps to `(z*N + y)*N + x`. Grid vertices include both box faces, so a normalized coordinate `u` maps to `u*(N-1)`.
 - Sampling clamps each normalized coordinate to `[0,1]`, fetches eight grid values, and explicitly interpolates in x, then y, then z.
-- The volume uses world-space bounds `[-1,1]^3` by default. The procedural scene is generated once and reused across renders.
+- The original `fog` volume uses world-space bounds `[-1,1]^3`; `layered` uses `(-2,-1,-2)` through `(2,2.2,2)`. The procedural scene is generated once and reused across renders.
 - Each ray is clipped to the volume and any closer floor intersection. Marching begins at box entry. Sample `i` is the midpoint of segment `i`; the last segment is clipped to box exit.
 - No density skipping, early ray termination, hardware texture interpolation, or fast-math flags are enabled by the default Make build.
 
