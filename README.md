@@ -3,9 +3,34 @@
 A small C++17 reference renderer for the [ECE 759 project proposal](https://docs.google.com/document/d/1c7Nj0IjxS6G_OWNE14HIIFzhGo17rmg2iL9wVTeFJP4/edit).
 The app renders animated volumetric fog on **one CPU thread**, with an interactive OpenGL window, camera controls, and a live FPS panel. It uses one shared presentation and timing layer for the current CPU backend and future GPU backends.
 
-## Run the desktop app
+## Set up and run the desktop viewer
 
-Use the same Python entry point on every platform. From the project root:
+### 1. Install system tools
+
+**macOS.** Install the Apple Command Line Tools, then check that Git, Python 3, and the C++ compiler are available. If `python3` is missing, install Python 3 from Python.org. [Apple Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools) · [Python downloads](https://www.python.org/downloads/)
+
+```sh
+xcode-select --install
+```
+
+After the installer finishes, run `git --version`, `python3 --version`, and `c++ --version`.
+
+**Windows.** Install Git and Python 3. In the Visual Studio Build Tools 2022 installer, select **Desktop development with C++** and keep the MSVC v143 compiler and a Windows SDK selected. Open a fresh PowerShell and run `git --version` and `python --version`. [Git for Windows](https://git-scm.com/install/windows) · [Python for Windows](https://www.python.org/downloads/windows/) · [Visual Studio 2022 downloads](https://learn.microsoft.com/en-us/visualstudio/releases/2022/release-history) · [Microsoft C++ workload](https://learn.microsoft.com/en-us/visualstudio/install/workload-component-id-vs-build-tools?view=vs-2022#desktop-development-with-c)
+
+**Ubuntu desktop.** Install the compiler, Python virtual environment support, and development packages for OpenGL and both GLFW window backends. Launch the viewer from a graphical desktop session. [GLFW build dependencies](https://www.glfw.org/docs/3.4/compile_guide.html#compile_deps) · [Ubuntu OpenGL development package](https://packages.ubuntu.com/noble/libgl1-mesa-dev)
+
+```sh
+sudo apt update
+sudo apt install git build-essential python3 python3-venv pkg-config \
+  libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
+```
+
+### 2. Clone and launch
+
+```sh
+git clone https://github.com/willy229liu/ECE759-Project.git
+cd ECE759-Project
+```
 
 ```sh
 # macOS / Linux
@@ -17,13 +42,19 @@ python3 scripts/run_viewer.py
 python scripts/run_viewer.py
 ```
 
-The launcher prepares the build, compiles any changes, and opens the viewer. If CMake is missing, it installs the pinned build tools into the project's `.venv-build` automatically. The first run also downloads fixed, hash-checked GLFW and Dear ImGui sources. Later launches reuse the local build. See `THIRD_PARTY.md` for dependency versions and licenses.
+The launcher builds the viewer in `build-app` and opens the window. It uses CMake 3.24 or newer. If CMake is missing, it creates `.venv-build` and installs the CMake and Ninja versions pinned in `requirements-build.txt`. If `cmake --version` reports an older system version, upgrade that installation before launching.
 
-One-time prerequisites are Python 3 and a C++17 compiler with the platform SDK. On Windows, install Visual Studio 2022 Build Tools with **Desktop development with C++**; CMake finds MSVC without opening Visual Studio. On macOS, command-line developer tools are sufficient. On Linux, install your compiler and GLFW's OpenGL/X11/Wayland development dependencies.
+The first launch fetches the pinned GLFW and Dear ImGui sources from GitHub and may fetch build tools from PyPI. Subsequent launches reuse the local dependencies and build. [Dependency versions and licenses](THIRD_PARTY.md)
 
-The script is the user-facing entry point. Compilation artifacts stay under `build-app`; there is no application-bundle or standalone-executable packaging step. Windows naturally produces an internal native executable for the C++ renderer, which the script locates and starts automatically.
+### 3. Check the installation
 
-Windows compilation and graphical execution have not yet been verified on a Windows machine.
+The viewer should open a fog scene with a live FPS panel. For a short smoke check that exits automatically, run the following command with `python3` on macOS or Linux and `python` on Windows.
+
+```sh
+python3 scripts/run_viewer.py --workload preview --frames 3 --capture outputs/setup-smoke.png --stats outputs/setup-smoke.json
+```
+
+Check that `outputs/setup-smoke.png` contains the rendered scene and `outputs/setup-smoke.json` records three frames. The clean setup check was run on macOS. Windows and Linux desktop execution still need a platform run. For terminal-only rendering or Euler, follow the [headless CPU setup](#headless-cpu-reference).
 
 ### Workloads
 
@@ -88,15 +119,7 @@ Animated frames were checked to differ, paused frames to match, and the live pau
 
 ## Headless CPU reference
 
-The headless renderer needs a C++17 compiler and Make. This target uses only the C++ standard library. Python 3 is needed only for helper scripts and CLI tests. `requirements.txt` documents the absence of third-party Python runtime dependencies.
-
-On macOS, install the Apple command-line developer tools if `c++` or `make` is missing:
-
-```sh
-xcode-select --install
-```
-
-On Linux, use your system's C++ development tools, or load the appropriate compiler module on Euler. GCC 9+ or a recent Clang with C++17 filesystem support is suitable.
+On macOS and Linux, use a C++17 compiler and Make to build the headless renderer. The Apple Command Line Tools or Ubuntu's `build-essential` supply these tools. Python 3 runs the helper scripts and CLI tests with its standard library. This build uses the C++ standard library and works in a terminal session.
 
 Run from the project root:
 
@@ -130,6 +153,16 @@ Open `outputs/fog.png` to see the result. The default scene contains a bounded f
 ```
 
 The basic version supports `--backend cpu`. Requesting another backend produces an error. There is no automatic backend fallback.
+
+### Run on Euler
+
+From the repository root on Euler, check `c++ --version` and `make --version`. Load a compiler module that supports C++17 if needed. Submit the existing one-CPU job through Slurm and add any account or partition flags required by your allocation.
+
+```sh
+sbatch slurm/cpu_reference.sbatch
+```
+
+The job builds the headless renderer, runs it on a compute node, and writes the image, linear RGB reference, and timing JSON under `outputs/`. The template still needs an Euler run to verify the cluster setup.
 
 ## Call the API
 
@@ -189,15 +222,6 @@ PFM uses little-endian float RGB and bottom-to-top rows. Compare future backend 
 `render_ms` measures the serial pixel loop, including background shading, density sampling, and integration. It excludes image allocation, camera preparation, scene generation, file export, and PNG conversion. `call_wall_ms` covers the complete `render()` call, including validation and image allocation when needed. `scene_setup_ms` records volume generation and initial scene validation. Warmups are omitted from the sample array.
 
 These CPU measurements are not CUDA kernel timings or viewer frame times. Formal experiments should run on Euler compute nodes. Record the CPU model and actual compiler flags with each experiment; the executable records the compiler version but does not infer arbitrary external build flags.
-
-The serial Slurm template requests one CPU:
-
-```sh
-# Submit from the project root. Add the account and partition flags for your allocation.
-sbatch slurm/cpu_reference.sbatch
-```
-
-The Slurm template has not been executed on Euler. Its step size and repeat count are starting settings for the CPU reference, not finalized experiment settings.
 
 ## Verification
 
