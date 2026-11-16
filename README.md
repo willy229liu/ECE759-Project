@@ -242,6 +242,8 @@ ctest --test-dir build-cmake --output-on-failure
 
 ## Project layout and next steps
 
+See the [team handoff guide](docs/team_handoff.md) for the three roles, backend integration contract, and validation and benchmark steps.
+
 ```text
 include/fog/       Math, density volume, public renderer and image API
 src/               CPU renderer, shared OpenGL presenter, desktop app, CLI, and exports
