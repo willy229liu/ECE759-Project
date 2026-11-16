@@ -1,4 +1,4 @@
-#include "fog/renderer.hpp"
+#include "backend_cli.hpp"
 #include "fog/build_info.hpp"
 #include <chrono>
 #include <filesystem>
@@ -14,18 +14,13 @@ double elapsed_ms(Clock::time_point start) {
 }
 struct Options {
     fog::RenderSettings render;
+    fog::BackendOptions backend_options;
     std::string backend = "cpu", scene = "fog", camera = "angled";
     std::string output = "outputs/fog.ppm", linear_output, metrics;
     int volume_size = 64, warmup = 0, repeats = 1;
     float density = 1, exposure = 1.3f;
     bool ground = true;
 };
-int integer(const std::string& value) {
-    std::size_t end;
-    const int result = std::stoi(value, &end);
-    if (end != value.size()) throw std::invalid_argument("Invalid integer: " + value);
-    return result;
-}
 float number(const std::string& value) {
     std::size_t end;
     const float result = std::stof(value, &end);
@@ -33,10 +28,9 @@ float number(const std::string& value) {
     return result;
 }
 void help() {
-    std::cout << R"(Single-threaded CPU volumetric fog renderer
-Usage: fog_render [options]
-  --backend cpu                 Only the serial CPU backend is implemented
-  --scene fog|layered|empty|uniform  Density preset (default fog)
+    std::cout << "Volumetric fog renderer\nUsage: fog_render [options]\n";
+    fog::cli::print_backend_help(std::cout);
+    std::cout << R"(  --scene fog|layered|empty|uniform  Density preset (default fog)
   --camera angled|front         Fixed camera preset (default angled)
   --width N --height N          Image dimensions (default 640 x 360)
   --volume-size N               Cubic density grid, 2..512 (default 64)
@@ -49,7 +43,6 @@ Usage: fog_render [options]
   --output PATH.ppm|PATH.png    Display RGB image (default outputs/fog.ppm)
   --linear-output PATH.pfm       Optional linear RGB reference image
   --metrics PATH.json            Optional settings and raw timing measurements
-  --list-backends                List implemented backends
   --help                        Show this help
 )";
 }
@@ -61,18 +54,19 @@ Options parse(int argc, char** argv) {
         if (key == "--no-ground") { o.ground = false; continue; }
         if (i + 1 >= argc) throw std::invalid_argument("Missing value for " + key);
         const std::string value = argv[++i];
+        if (fog::cli::parse_backend_option(o.backend_options, key, value)) continue;
         if (key == "--backend") o.backend = value;
         else if (key == "--scene") o.scene = value;
         else if (key == "--camera") o.camera = value;
-        else if (key == "--width") o.render.width = integer(value);
-        else if (key == "--height") o.render.height = integer(value);
-        else if (key == "--volume-size") o.volume_size = integer(value);
+        else if (key == "--width") o.render.width = fog::cli::integer(value);
+        else if (key == "--height") o.render.height = fog::cli::integer(value);
+        else if (key == "--volume-size") o.volume_size = fog::cli::integer(value);
         else if (key == "--step-size") o.render.step_size = number(value);
         else if (key == "--extinction") o.render.extinction = number(value);
         else if (key == "--density") o.density = number(value);
         else if (key == "--exposure") o.exposure = number(value);
-        else if (key == "--warmup") o.warmup = integer(value);
-        else if (key == "--repeats") o.repeats = integer(value);
+        else if (key == "--warmup") o.warmup = fog::cli::integer(value);
+        else if (key == "--repeats") o.repeats = fog::cli::integer(value);
         else if (key == "--output") o.output = value;
         else if (key == "--linear-output") o.linear_output = value;
         else if (key == "--metrics") o.metrics = value;
@@ -108,15 +102,24 @@ std::string json_string(const std::string& text) {
     }
     return result + "\"";
 }
-void write_metrics(const Options& o, const std::vector<double>& times,
-                   const std::vector<double>& wall, double setup) {
+void write_metrics(const Options& o, const std::string& backend,
+                   const std::vector<fog::RenderStats>& samples, const std::vector<double>& times,
+                   const std::vector<double>& wall, double setup, double init) {
     if (o.metrics.empty()) return;
     const auto parent = std::filesystem::path(o.metrics).parent_path();
     if (!parent.empty()) std::filesystem::create_directories(parent);
     std::ofstream out(o.metrics);
     out.exceptions(std::ios::badbit | std::ios::failbit);
     out << std::setprecision(10)
-        << "{\n  \"schema_version\": 1,\n  \"model_version\": \"fog-v1\",\n  \"backend\": \"cpu\",\n  \"cpu_threads\": 1,\n"
+        << "{\n  \"schema_version\": 1,\n  \"model_version\": " << json_string(fog::model_version)
+        << ",\n  \"backend\": " << json_string(backend)
+        << ",\n  \"cpu_threads\": " << samples.back().cpu_threads << ",\n";
+    if (backend == "openmp")
+        out << "  \"requested_threads\": " << o.backend_options.threads << ",\n";
+    if (backend == "cuda")
+        out << "  \"block_x\": " << o.backend_options.block_x << ", \"block_y\": " << o.backend_options.block_y
+            << ", \"density_access\": " << json_string(fog::cli::density_access_name(o.backend_options.density_access)) << ",\n";
+    out
         << "  \"compiler\": " << json_string(fog::compiler_version()) << ",\n"
         << "  \"scene\": " << json_string(o.scene) << ",\n  \"camera\": " << json_string(o.camera) << ",\n"
         << "  \"width\": " << o.render.width << ",\n  \"height\": " << o.render.height << ",\n"
@@ -124,13 +127,20 @@ void write_metrics(const Options& o, const std::vector<double>& times,
         << "  \"extinction\": " << o.render.extinction << ",\n  \"density_scale\": " << o.density << ",\n"
         << "  \"exposure\": " << o.exposure << ",\n  \"ground\": " << (o.ground ? "true" : "false") << ",\n"
         << "  \"warmup\": " << o.warmup << ",\n  \"repeats\": " << o.repeats << ",\n"
+        << "  \"backend_init_ms\": " << init << ",\n"
+        << "  \"call_wall_median_ms\": " << quantile(wall, 0.5) << ",\n"
+        << "  \"call_wall_iqr_ms\": " << quantile(wall, 0.75)-quantile(wall, 0.25) << ",\n"
         << "  \"scene_setup_ms\": " << setup << ",\n  \"render_median_ms\": " << quantile(times, 0.5) << ",\n"
         << "  \"render_iqr_ms\": " << quantile(times, 0.75)-quantile(times, 0.25) << ",\n"
         << "  \"output\": " << json_string(o.output) << ",\n  \"linear_output\": " << json_string(o.linear_output) << ",\n"
         << "  \"samples\": [\n";
-    for (std::size_t i = 0; i < times.size(); ++i)
-        out << "    {\"render_ms\": " << times[i] << ", \"call_wall_ms\": " << wall[i] << "}"
-            << (i+1 == times.size() ? "\n" : ",\n");
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        const auto& stats = samples[i];
+        out << "    {\"render_ms\": " << stats.render_ms << ", \"call_wall_ms\": " << wall[i]
+            << ", \"cpu_threads\": " << stats.cpu_threads;
+        fog::cli::write_device_timings(out, stats);
+        out << '}' << (i+1 == samples.size() ? "\n" : ",\n");
+    }
     out << "  ]\n}\n";
 }
 } // namespace
@@ -139,10 +149,12 @@ int main(int argc, char** argv) {
     try {
         if (argc == 2 && std::string(argv[1]) == "--help") { help(); return 0; }
         if (argc == 2 && std::string(argv[1]) == "--list-backends") {
-            std::cout << "cpu: single-threaded C++ reference renderer\n"; return 0;
+            fog::cli::list_backends(std::cout); return 0;
         }
         const Options o = parse(argc, argv);
-        auto renderer = fog::make_renderer(o.backend);
+        const auto init_start = Clock::now();
+        auto renderer = fog::make_renderer(o.backend, o.backend_options);
+        const double init_ms = elapsed_ms(init_start);
         const auto setup_start = Clock::now();
         fog::Scene scene = fog::make_scene(o.volume_size, o.scene, o.density);
         scene.ground = o.ground;
@@ -151,24 +163,30 @@ int main(int argc, char** argv) {
         const double setup_ms = elapsed_ms(setup_start);
         fog::Image image;
         for (int i = 0; i < o.warmup; ++i) renderer->render(scene, o.render, image);
+        std::vector<fog::RenderStats> samples;
         std::vector<double> times, wall;
         for (int i = 0; i < o.repeats; ++i) {
             const auto start = Clock::now();
             const auto stats = renderer->render(scene, o.render, image);
             wall.push_back(elapsed_ms(start));
             times.push_back(stats.render_ms);
+            samples.push_back(stats);
         }
         if (std::filesystem::path(o.output).extension() == ".png") fog::write_png(image, o.output, o.exposure);
         else fog::write_ppm(image, o.output, o.exposure);
         if (!o.linear_output.empty()) fog::write_pfm(image, o.linear_output);
-        write_metrics(o, times, wall, setup_ms);
+        write_metrics(o, renderer->name(), samples, times, wall, setup_ms, init_ms);
         const double median = quantile(times, 0.5);
         std::cout << std::fixed << std::setprecision(3)
-                  << "Backend: cpu | CPU threads: 1\nImage: " << o.render.width << " x " << o.render.height
-                  << " | Volume: " << o.volume_size << "^3 | Step: " << o.render.step_size
+                  << "Backend: " << renderer->name();
+        if (samples.back().cpu_threads) std::cout << " | CPU threads: " << samples.back().cpu_threads;
+        std::cout << "\nImage: " << o.render.width << " x " << o.render.height
+                  << " | Volume: " << o.volume_size << "^3 | Step: "
+                  << std::defaultfloat << std::setprecision(7) << o.render.step_size
+                  << std::fixed << std::setprecision(3)
                   << "\nScene setup: " << setup_ms << " ms\nRender median: " << median
                   << " ms | IQR: " << quantile(times, 0.75)-quantile(times, 0.25)
-                  << " ms | Renders: " << o.repeats << "\nImage written: " << o.output << "\n";
+                  << " ms | Wall median: " << quantile(wall, 0.5) << " ms | Renders: " << o.repeats << "\nImage written: " << o.output << "\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << "\nUse --help for usage.\n";

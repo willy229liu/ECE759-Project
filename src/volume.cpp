@@ -3,21 +3,6 @@
 
 namespace fog {
 
-float VolumeView::sample(Vec3 p) const {
-    const float x = std::clamp(p.x, 0.0f, 1.0f) * (size - 1);
-    const float y = std::clamp(p.y, 0.0f, 1.0f) * (size - 1);
-    const float z = std::clamp(p.z, 0.0f, 1.0f) * (size - 1);
-    const int x0 = static_cast<int>(x), y0 = static_cast<int>(y), z0 = static_cast<int>(z);
-    const int x1 = std::min(x0 + 1, size - 1);
-    const int y1 = std::min(y0 + 1, size - 1), z1 = std::min(z0 + 1, size - 1);
-    const float tx = x - x0, ty = y - y0, tz = z - z0;
-    auto mix = [](float a, float b, float t) { return a * (1 - t) + b * t; };
-    return mix(mix(mix(at(x0,y0,z0), at(x1,y0,z0), tx),
-                   mix(at(x0,y1,z0), at(x1,y1,z0), tx), ty),
-               mix(mix(at(x0,y0,z1), at(x1,y0,z1), tx),
-                   mix(at(x0,y1,z1), at(x1,y1,z1), tx), ty), tz);
-}
-
 DensityVolume::DensityVolume(int size, float initial_density) : size_(size) {
     if (size < 2 || size > 512) throw std::invalid_argument("Volume size must be in [2, 512].");
     if (!std::isfinite(initial_density) || initial_density < 0)

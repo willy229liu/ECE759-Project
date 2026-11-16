@@ -17,10 +17,12 @@ with tempfile.TemporaryDirectory(prefix="fog-viewer-") as directory:
                         "--capture", str(capture), *extra], check=True)
         data = json.loads(stats.read_text())
         assert data["backend"] == "cpu" and data["render_threads"] == 1
+        assert data["initial_backend"] == "cpu" and data["model_version"] == "fog-v2"
         assert data["initial_workload"] == ("preview" if name == "preview" else "comparison")
         assert len(data["frames"]) == count
         assert capture.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         for frame in data["frames"]:
+            assert frame["backend"] == "cpu" and frame["cpu_threads"] == 1
             assert frame["frame_work_ms"] >= frame["render_call_ms"] >= frame["render_ms"] > 0
             assert frame["scene"] == "layered" and frame["fog_size"] == 1
             assert (frame["width"], frame["height"], frame["volume_size"]) == (

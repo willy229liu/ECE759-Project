@@ -10,7 +10,7 @@ Based on the team proposal read on October 27, 2026, the current milestone inclu
 flowchart LR
     A[DensityVolume + Scene] --> C[Renderer interface]
     B[RenderSettings] --> C
-    C --> D[CPU: one serial pixel loop]
+    C --> D[CPU serial loop / OpenMP slot / CUDA slot]
     D --> E[Image: linear float RGB]
     E --> P[Shared OpenGLPresenter]
     P --> U[Shared GLFW / ImGui app]
@@ -23,7 +23,7 @@ flowchart LR
 
 The current CPU implementation uses an ordinary nested loop. It creates no rendering worker threads. The scheduler may migrate that single thread between CPU cores. On Slurm, the template requests one CPU and uses core binding.
 
-`OpenGLPresenter` accepts an `Image`, applies the shared display transform, and updates a 2D texture. It has no CPU- or GPU-specific rendering branch. The UI samples `FrameMeter` for FPS and frame milliseconds, while showing `RenderStats::render_ms` separately. `FrameMeter` averages actual start-to-start frame periods over an approximately half-second rolling window, including rendering, upload, UI, swap/presentation, event processing, and pacing. When another backend is added, it must use this same loop and meter.
+`OpenGLPresenter` accepts an `Image`, applies the shared display transform, and updates a 2D texture. It has no CPU- or GPU-specific rendering branch. The UI samples `FrameMeter` for FPS and frame milliseconds, while showing `RenderStats::render_ms` separately. `FrameMeter` averages actual start-to-start frame periods over an approximately half-second rolling window, including rendering, upload, UI, swap/presentation, event processing, and pacing. The backend selector keeps the same presenter and resets the meter on a successful switch. Frame captures include the actual backend per frame.
 
 The desktop uses CMake with GLFW 3.4 and Dear ImGui 1.91.9b. It uses neither an Xcode project nor macOS-only viewer code. GLFW handles platform-specific window/input implementation internally. Windows builds use the same app sources with MSVC; compiler metadata also handles MSVC without relying on Clang's `__VERSION__` macro.
 
@@ -31,7 +31,7 @@ The user-facing entry point on all platforms is `scripts/run_viewer.py`. It prov
 
 The interactive app defaults to automatic camera orbit and smoothly deformed density sampling. The deformation is a displacement multiplied by `64*u.x*(1-u.x)*u.y*(1-u.y)*u.z*(1-u.z)`, so it vanishes at all box faces. The density grid remains precomputed. Zero displacement preserves the static CPU reference. This is an optional animation for the app, not a fluid simulation or a setting to mix into fixed-workload performance comparisons. The viewer exposes light intensity; its default light differs from the headless preset for visibility.
 
-Normal startup now uses the larger `layered` scene and Comparison workload: `640 x 360`, `256^3`, and step `0.0125`. Eight plumes and three fog bands occupy a `4 x 3.2 x 4` world-space box. Preview remains available for faster interaction. Lighting is unchanged. The original static scene and CLI defaults remain available. See `cpu_workload.md` for the local pilot and timing boundaries. Viewer frame statistics now retain both actual frame periods/FPS and the settings used for each rendered frame.
+Normal startup now uses the larger `layered` scene and Comparison workload: `640 x 360`, `256^3`, and step `0.0125`. Eight plumes and three fog bands occupy a `4 x 3.2 x 4` world-space box. Preview remains available for faster interaction. The original static scene and CLI defaults remain available. See `cpu_workload.md` for the local pilot and timing boundaries. Viewer frame statistics now retain both actual frame periods/FPS and the settings used for each rendered frame.
 
 ## Numerical conventions
 
@@ -40,7 +40,7 @@ Normal startup now uses the larger `layered` scene and Comparison workload: `640
 - Grid index `(x,y,z)` maps to `(z*N + y)*N + x`. Grid vertices include both box faces, so a normalized coordinate `u` maps to `u*(N-1)`.
 - Sampling clamps each normalized coordinate to `[0,1]`, fetches eight grid values, and explicitly interpolates in x, then y, then z.
 - The original `fog` volume uses world-space bounds `[-1,1]^3`; `layered` uses `(-2,-1,-2)` through `(2,2.2,2)`. The procedural scene is generated once and reused across renders.
-- Each ray is clipped to the volume and any closer floor intersection. Marching begins at box entry. Sample `i` is the midpoint of segment `i`; the last segment is clipped to box exit.
+- Each ray is clipped to the volume and any closer floor intersection. Marching begins at box entry. Sample `i` is the midpoint of segment `i`; the last segment is clipped to box exit. Validation limits the box diagonal to one million step lengths.
 - No density skipping, early ray termination, hardware texture interpolation, or fast-math flags are enabled by the default Make build.
 
 For density `rho`, extinction coefficient `sigma`, segment length `ds`, source radiance `S`, accumulated color `C`, and transmittance `T`, each segment updates:
@@ -51,7 +51,7 @@ C     = C + T * alpha * S
 T     = T * (1 - alpha)
 ```
 
-The result is `C + T * background`. For this basic model, `S` is the componentwise product of albedo and directional-light radiance, multiplied by the Henyey-Greenstein phase function for the viewing/light angle. It is constant along a viewing ray. Illumination is unshadowed; no secondary light ray is marched.
+The result is `C + T * background`. For this basic model, `S` is the componentwise product of albedo and directional-light radiance, multiplied by the Henyey-Greenstein phase function for the viewing/light angle. It is constant along a viewing ray. In `fog-v2`, the cosine is the dot product of the camera ray direction and the direction to the light. These vectors are both the reversals of physical photon travel, so positive anisotropy brightens a backlit volume. Regenerate earlier PFM references for comparisons. Illumination is unshadowed; no secondary light ray is marched.
 
 For a homogeneous path of length `L`, the exact result is:
 
@@ -64,17 +64,11 @@ The core test compares the discrete integration against this expression with a s
 
 Display export applies `pow(1-exp(-exposure*max(color,0)), 1/2.2)`, then quantizes to 8 bits. The PFM export preserves linear floats. Exposure must never affect correctness comparisons between rendering backends.
 
-## Adding another backend later
+## Backend extension points
 
-1. Implement `Renderer` in a separate source file and extend `make_renderer()` with an explicit backend name.
-2. Keep the existing serial implementation available as the reference.
-3. Reuse scene data, normalized rays, sample positions, interpolation order, boundary handling, phase convention, and arithmetic precision.
-4. For CUDA, move or annotate the numerical helpers so the CPU and device versions share the model. Map one thread to one pixel for the first kernel, with explicit image bounds checks.
-5. Add explicit device-data setup/upload lifetime management. GPU event timing and synchronized transfer-inclusive wall time need separate fields; do not reuse the CPU loop timer as a claimed kernel timer.
-6. Validate linear PFM outputs against this CPU reference using RMSE and maximum absolute channel error before reporting speedup. Cross-platform math functions and compiler contraction can introduce small float differences, so select and document a numerical tolerance.
-7. Hold settings fixed while sweeping CUDA block shapes. For a global/texture comparison, start with point texture fetches and the same manual trilinear arithmetic. Treat hardware filtering as a separate quality-changing experiment.
+[render_pixel.hpp](../src/render_pixel.hpp) is the shared per-pixel model. `prepare_frame` performs host-side validation, camera/lighting setup, and host image allocation. `PreparedFrame` owns only plain parameters and can be passed by value to a CUDA kernel. `shade_pixel` takes any sampler exposing `sample(Vec3)`, in normalized volume coordinates. `VolumeView` reads linear memory, and the shared `sample_density` routine can interpolate another fetcher's grid values.
 
-A missing backend must produce a clear error. The windowed viewer already consumes the common image API and keeps frame-time measurements separate from headless rendering. The current host image path will include the device-to-host transfer in full viewer FPS when a GPU backend is added; any future CUDA/OpenGL interop path must document that changed transfer policy separately.
+The serial backend gives the reference loop, and OpenMP and CUDA have independent source files and factories. The registry, export, app and timing paths use the same synchronous `Renderer::render` interface. The CUDA backend will include the host image copy in synchronized wall time and viewer FPS. See the [team handoff](team_handoff.md) for the file-level implementation steps and timing fields.
 
 ## Current verification boundary
 

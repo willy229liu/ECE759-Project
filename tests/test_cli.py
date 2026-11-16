@@ -40,11 +40,13 @@ with tempfile.TemporaryDirectory(prefix="fog-tests-") as directory:
     run(*base, "--warmup", 1, "--repeats", 3, "--metrics", metrics)
     data = json.loads(metrics.read_text())
     assert data["cpu_threads"] == 1 and data["backend"] == "cpu"
-    assert data["model_version"] == "fog-v1" and data["warmup"] == 1
+    assert data["model_version"] == "fog-v2" and data["warmup"] == 1
     assert len(data["samples"]) == data["repeats"] == 3
     assert all(s["call_wall_ms"] >= s["render_ms"] > 0 for s in data["samples"])
     assert data["render_median_ms"] == sorted(s["render_ms"] for s in data["samples"])[1]
-    assert data["render_iqr_ms"] >= 0
+    assert data["render_iqr_ms"] >= 0 and data["backend_init_ms"] >= 0
+    assert data["call_wall_median_ms"] == sorted(s["call_wall_ms"] for s in data["samples"])[1]
+    assert all(s["cpu_threads"] == 1 and "kernel_ms" not in s for s in data["samples"])
     with ppm.open("rb") as stream:
         assert stream.readline() == b"P6\n" and stream.readline() == b"37 21\n"
         assert stream.readline() == b"255\n"
@@ -54,6 +56,16 @@ with tempfile.TemporaryDirectory(prefix="fog-tests-") as directory:
     original_pfm = pfm.read_bytes()
     run(*base)
     assert pfm.read_bytes() == original_pfm
+    compare = [sys.executable, str(root / "scripts/compare_pfm.py"), str(pfm)]
+    exact = subprocess.run([*compare, str(pfm), "--max-abs", "0"], capture_output=True, text=True)
+    assert exact.returncode == 0 and "RMSE 0 | max abs 0" in exact.stdout
+    modified = bytearray(original_pfm)
+    start = len(modified) - 37 * 21 * 12
+    struct.pack_into("<f", modified, start + 4, 20.0)
+    other = path / "modified.pfm"
+    other.write_bytes(modified)
+    mismatch = subprocess.run([*compare, str(other), "--max-abs", "0.1"], capture_output=True, text=True)
+    assert mismatch.returncode == 1 and "worst (0, 20, G)" in mismatch.stdout
     run(*base, "--scene", "empty")
     empty = pfm.read_bytes()
     assert empty != original_pfm
@@ -107,9 +119,15 @@ with tempfile.TemporaryDirectory(prefix="fog-tests-") as directory:
     raw = zlib.decompress(compressed)
     assert raw == b"".join(b"\0" + display_pixels[y*37*3:(y+1)*37*3] for y in range(21))
 
-    assert "single-threaded" in run("--list-backends").stdout
+    listing = run("--list-backends").stdout
+    assert "cpu: single-threaded C++ reference renderer [available]" in listing
+    for name in ("openmp", "cuda"):
+        line = next(line for line in listing.splitlines() if line.startswith(name + ":"))
+        if "[unavailable:" in line:
+            assert "unavailable" in run("--backend", name, success=False).stderr
     assert "Usage:" in run("--help").stdout
-    for bad in (["--backend", "cuda"], ["--width", -1], ["--width", "32bad"],
+    for bad in (["--backend", "unknown"], ["--threads", 0], ["--density-access", "invalid"],
+                ["--backend", "cuda", "--block-x", 1024, "--block-y", 2], ["--width", -1], ["--width", "32bad"],
                 ["--step-size", 0], ["--step-size", "nan"], ["--volume-size", 1],
                 ["--repeats", 0], ["--scene", "unknown"], ["--camera", "unknown"],
                 ["--exposure", -1], ["--output", "wrong.jpg"], ["--height"]):

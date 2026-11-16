@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """The shared Fog Lab entry point for macOS, Windows, and Linux."""
+import argparse
 import pathlib
 import shutil
 import subprocess
@@ -37,10 +38,17 @@ def build_tools():
 
 
 def main():
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("--build-openmp", action="store_true")
+    parser.add_argument("--build-cuda", action="store_true")
+    flags, viewer_args = parser.parse_known_args()
     cmake = build_tools()
-    build = ROOT / "build-app"
+    build = ROOT / ("build-app" + ("-openmp" if flags.build_openmp else "")
+                    + ("-cuda" if flags.build_cuda else ""))
     configure = [cmake, "-S", str(ROOT), "-B", str(build),
-                 "-DCMAKE_BUILD_TYPE=Release", "-DFOG_BUILD_VIEWER=ON"]
+                 "-DCMAKE_BUILD_TYPE=Release", "-DFOG_BUILD_VIEWER=ON",
+                 "-DFOG_ENABLE_OPENMP=" + ("ON" if flags.build_openmp else "OFF"),
+                 "-DFOG_ENABLE_CUDA=" + ("ON" if flags.build_cuda else "OFF")]
     if not (build / "CMakeCache.txt").exists() and not WINDOWS:
         ninja = shutil.which("ninja") or str(TOOLS / "ninja")
         if pathlib.Path(ninja).is_file():
@@ -52,9 +60,9 @@ def main():
     candidates = [build / ("fog_viewer" + SUFFIX), build / "Release" / ("fog_viewer" + SUFFIX)]
     executable = next((path for path in candidates if path.is_file()), None)
     if executable is None:
-        raise SystemExit("Fog Lab was built, but the viewer could not be located in build-app.")
+        raise SystemExit(f"Fog Lab was built, but the viewer could not be located in {build}.")
     print("[Fog Lab] Starting viewer...", flush=True)
-    return subprocess.call([str(executable), *sys.argv[1:]], cwd=ROOT)
+    return subprocess.call([str(executable), *viewer_args], cwd=ROOT)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 #include "fog/build_info.hpp"
 #include "fog/frame_meter.hpp"
-#include "fog/renderer.hpp"
+#include "backend_cli.hpp"
 #include "opengl_presenter.hpp"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
@@ -21,6 +21,7 @@ constexpr int render_widths[] = {320,640,960,1280};
 constexpr int volume_sizes[] = {64,128,256};
 const char* const scene_names[] = {"layered","fog","uniform","empty"};
 struct Options {
+    fog::BackendOptions backend_options;
     std::string backend = "cpu", capture, stats;
     std::string workload = "comparison";
     std::filesystem::path output_dir;
@@ -40,15 +41,15 @@ Options options(int argc, char** argv) {
         if (key == "--paused") { o.paused = true; continue; }
         if (i+1 == argc) throw std::invalid_argument("Missing value for " + key);
         const std::string value = argv[++i];
+        if (fog::cli::parse_backend_option(o.backend_options, key, value)) continue;
         if (key == "--backend") o.backend = value;
         else if (key == "--workload") o.workload = value;
         else if (key == "--capture") o.capture = value;
         else if (key == "--stats") o.stats = value;
         else if (key == "--output-dir") o.output_dir = value;
         else if (key == "--frames") {
-            std::size_t end;
-            o.frames = std::stoi(value, &end);
-            if (end != value.size() || o.frames < 1) throw std::invalid_argument("Frames must be a positive integer.");
+            o.frames = fog::cli::integer(value);
+            if (o.frames < 1) throw std::invalid_argument("Frames must be a positive integer.");
         } else throw std::invalid_argument("Unknown option: " + key);
     }
     if (o.workload != "comparison" && o.workload != "preview")
@@ -78,7 +79,9 @@ void theme() {
 }
 
 struct Sample {
-    double render_ms = 0, call_ms = 0, work_ms = 0, simulation_time = 0;
+    std::string backend;
+    fog::RenderStats render;
+    double call_ms = 0, work_ms = 0, simulation_time = 0;
     double frame_period_ms = 0, viewer_fps = 0;
     int width = 0, height = 0, volume_size = 0;
     float step_size = 0, fog_size = 1;
@@ -87,13 +90,16 @@ struct Sample {
 };
 
 struct App {
-    explicit App(const Options& o) : renderer(fog::make_renderer(o.backend)), paused(o.paused) {
+    App(const Options& o, std::unique_ptr<fog::Renderer> initial)
+        : renderer(std::move(initial)), paused(o.paused) {
         apply_workload(o.workload == "comparison" ? 1 : 0);
     }
     fog::Scene scene = fog::make_scene(64, "layered");
     fog::Bounds base_bounds = scene.bounds;
     fog::RenderSettings settings;
     std::unique_ptr<fog::Renderer> renderer;
+    const std::vector<fog::BackendInfo> backends = fog::renderer_backends();
+    const char* pending_backend = nullptr;
     fog::Image image;
     fog::FrameMeter meter;
     fog::RenderStats render_stats;
@@ -186,12 +192,25 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
     }
     ImGui::EndChild(); ImGui::SameLine(0,14);
     ImGui::BeginChild("Controls", {panel_width, available.y-31}, true);
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##backend", app.renderer->name())) {
+        for (const auto& backend : app.backends) {
+            ImGui::BeginDisabled(!backend.unavailable_reason.empty());
+            const bool selected = std::string(app.renderer->name()) == backend.name;
+            if (ImGui::Selectable(backend.name, selected) && !selected) app.pending_backend = backend.name;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !backend.unavailable_reason.empty())
+                ImGui::SetTooltip("%s", backend.unavailable_reason.c_str());
+            ImGui::EndDisabled();
+        }
+        ImGui::EndCombo();
+    }
     ImGui::TextDisabled("PERFORMANCE");
     ImGui::SetWindowFontScale(1.8f);
     ImGui::Text("%.1f FPS", app.meter.fps());
     ImGui::SetWindowFontScale(1);
     ImGui::Text("Frame     %6.2f ms", app.meter.frame_ms());
     ImGui::Text("Render    %6.2f ms", app.render_stats.render_ms);
+    if (app.render_stats.kernel_ms) ImGui::TextDisabled("CUDA kernel: %.2f ms", *app.render_stats.kernel_ms);
     if (app.render_stats.cpu_threads > 0) ImGui::TextDisabled("CPU render threads: %d", app.render_stats.cpu_threads);
     ImGui::TextDisabled("%d x %d  |  %d^3 volume", app.settings.width, app.settings.height, app.scene.volume.size());
     ImGui::TextDisabled("%s workload", app.workload == 0 ? "Preview" : app.workload == 1 ? "Comparison" : "Custom");
@@ -243,7 +262,7 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
         ImGui::SetNextWindowPos({viewport->WorkPos.x+30, viewport->WorkPos.y+80});
         ImGui::SetNextWindowBgAlpha(0.94f);
         ImGui::SetNextWindowSize({600,0});
-        ImGui::Begin("Export notification", nullptr, ImGuiWindowFlags_NoDecoration |
+        ImGui::Begin("Status notification", nullptr, ImGuiWindowFlags_NoDecoration |
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs);
         ImGui::TextWrapped("%s", app.status.c_str());
         ImGui::End();
@@ -254,38 +273,63 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
     }
 }
 
-void write_stats(const Options& o, const App& app, const std::vector<Sample>& samples) {
+void write_stats(const Options& o, const std::vector<Sample>& samples) {
     if (o.stats.empty()) return;
     const auto parent = std::filesystem::path(o.stats).parent_path();
     if (!parent.empty()) std::filesystem::create_directories(parent);
     std::ofstream out(o.stats);
     out.exceptions(std::ios::badbit | std::ios::failbit);
-    out << std::setprecision(10) << "{\n  \"backend\": \"" << app.renderer->name()
-        << "\", \"render_threads\": " << app.render_stats.cpu_threads << ",\n"
+    const std::string last_backend = samples.empty() ? o.backend : samples.back().backend;
+    const int last_threads = samples.empty() ? 0 : samples.back().render.cpu_threads;
+    out << std::setprecision(10) << "{\n  \"backend\": " << std::quoted(last_backend)
+        << ", \"render_threads\": " << last_threads << ",\n"
+        << "  \"initial_backend\": " << std::quoted(o.backend) << ",\n"
+        << "  \"model_version\": " << std::quoted(fog::model_version) << ",\n"
         << "  \"initial_workload\": " << std::quoted(o.workload) << ",\n"
         << "  \"fps_definition\": \"rolling start-to-start frame period, including presentation and pacing\",\n"
         << "  \"frames\": [\n";
     for (std::size_t i = 0; i < samples.size(); ++i) {
         const auto& s = samples[i];
-        out << "    {\"render_ms\": " << s.render_ms << ", \"render_call_ms\": " << s.call_ms
+        out << "    {\"backend\": " << std::quoted(s.backend)
+            << ", \"cpu_threads\": " << s.render.cpu_threads
+            << ", \"render_ms\": " << s.render.render_ms << ", \"render_call_ms\": " << s.call_ms
             << ", \"frame_work_ms\": " << s.work_ms << ", \"simulation_time\": " << s.simulation_time
             << ", \"frame_period_ms\": " << s.frame_period_ms << ", \"viewer_fps\": " << s.viewer_fps
             << ", \"width\": " << s.width << ", \"height\": " << s.height
             << ", \"volume_size\": " << s.volume_size << ", \"step_size\": " << s.step_size
             << ", \"fog_size\": " << s.fog_size << ", \"scene\": \"" << s.scene_name << "\""
-            << ", \"image_hash\": \"" << s.hash << "\"}" << (i+1 == samples.size() ? "\n" : ",\n");
+            << ", \"image_hash\": \"" << s.hash << '\"';
+        if (s.backend == "cuda") {
+            out << ", \"block_x\": " << o.backend_options.block_x << ", \"block_y\": " << o.backend_options.block_y
+                << ", \"density_access\": " << std::quoted(fog::cli::density_access_name(o.backend_options.density_access));
+        }
+        fog::cli::write_device_timings(out, s.render);
+        out << '}' << (i+1 == samples.size() ? "\n" : ",\n");
     }
     out << "  ]\n}\n";
 }
 
-int run(const Options& opts, GLFWwindow* window) {
-    App app(opts);
+int run(const Options& opts, GLFWwindow* window, std::unique_ptr<fog::Renderer> initial) {
+    App app(opts, std::move(initial));
     fog::OpenGLPresenter presenter;
     std::vector<Sample> samples;
     auto previous = Clock::now();
     bool first = true;
     int frame = 0;
     while (!glfwWindowShouldClose(window)) {
+        if (app.pending_backend) {
+            try {
+                app.renderer = fog::make_renderer(app.pending_backend, opts.backend_options);
+                const std::string title = std::string("Fog Lab | ") + app.renderer->name();
+                glfwSetWindowTitle(window, title.c_str());
+                app.meter = fog::FrameMeter{};
+                first = true;
+            } catch (const std::exception& e) {
+                app.status = e.what();
+                app.notice_until = glfwGetTime()+5;
+            }
+            app.pending_backend = nullptr;
+        }
         const auto start = Clock::now();
         const double period = std::chrono::duration<double>(start-previous).count();
         const double measured_period_ms = first ? 0 : period*1000;
@@ -302,7 +346,8 @@ int run(const Options& opts, GLFWwindow* window) {
         app.render_stats = app.renderer->render(app.scene, app.settings, app.image);
         const double call_ms = std::chrono::duration<double, std::milli>(Clock::now()-render_start).count();
         Sample sample;
-        sample.render_ms = app.render_stats.render_ms; sample.call_ms = call_ms; sample.simulation_time = app.time;
+        if (!opts.stats.empty()) sample.backend = app.renderer->name();
+        sample.render = app.render_stats; sample.call_ms = call_ms; sample.simulation_time = app.time;
         sample.frame_period_ms = measured_period_ms; sample.viewer_fps = app.meter.fps();
         sample.width = app.image.width; sample.height = app.image.height; sample.volume_size = app.scene.volume.size();
         sample.step_size = app.settings.step_size; sample.fog_size = app.fog_size; sample.scene_name = scene_names[app.preset];
@@ -318,19 +363,19 @@ int run(const Options& opts, GLFWwindow* window) {
         ImGui_ImplOpenGL2_RenderDrawData(ImGui::GetDrawData());
         glfwSwapBuffers(window);
         if (!opts.stats.empty()) {
+            sample.work_ms = std::chrono::duration<double, std::milli>(Clock::now()-start).count();
             std::uint64_t hash = 14695981039346656037ull;
             for (unsigned char value : presenter.rgb8()) { hash ^= value; hash *= 1099511628211ull; }
             sample.hash = hash;
-            sample.work_ms = std::chrono::duration<double, std::milli>(Clock::now()-start).count();
             samples.push_back(sample);
         }
         ++frame;
         if (opts.frames && frame >= opts.frames) break;
     }
     if (!opts.capture.empty()) fog::write_png(app.image, opts.capture, app.exposure);
-    write_stats(opts, app, samples);
+    write_stats(opts, samples);
     std::cout << "Viewer closed after " << frame << " frames. Backend: " << app.renderer->name()
-              << ", CPU render threads: " << app.render_stats.cpu_threads << ".\n";
+              << ".\n";
     return 0;
 }
 } // namespace
@@ -339,14 +384,19 @@ int main(int argc, char** argv) {
     try {
         if (argc == 2 && std::string(argv[1]) == "--help") {
             std::cout << "Fog Lab: shared OpenGL viewer for the Renderer API\n"
-                      << "Options: --backend cpu --paused --frames N --capture PATH.png\n"
+                      << "Options: --paused --frames N --capture PATH.png\n"
                       << "         --stats PATH.json --output-dir DIR\n"
                       << "         --workload comparison|preview (default comparison)\n";
+            fog::cli::print_backend_help(std::cout);
+            return 0;
+        }
+        if (argc == 2 && std::string(argv[1]) == "--list-backends") {
+            fog::cli::list_backends(std::cout);
             return 0;
         }
         const Options opts = options(argc, argv);
         // Reject unavailable backends before creating a window.
-        fog::make_renderer(opts.backend);
+        auto renderer = fog::make_renderer(opts.backend, opts.backend_options);
         glfwSetErrorCallback([](int code, const char* text) { std::cerr << "GLFW " << code << ": " << text << '\n'; });
         if (!glfwInit()) throw std::runtime_error("Cannot initialize GLFW. A desktop display is required.");
         glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2); glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
@@ -361,7 +411,7 @@ int main(int argc, char** argv) {
         theme();
         ImGui_ImplGlfw_InitForOpenGL(window,true); ImGui_ImplOpenGL2_Init();
         int result;
-        try { result = run(opts,window); }
+        try { result = run(opts,window,std::move(renderer)); }
         catch (const std::exception& e) { std::cerr << "Viewer error: " << e.what() << '\n'; result = 1; }
         ImGui_ImplOpenGL2_Shutdown(); ImGui_ImplGlfw_Shutdown(); ImGui::DestroyContext();
         glfwDestroyWindow(window); glfwTerminate();

@@ -78,6 +78,25 @@ int main() {
         for (std::size_t i = 0; i < a.pixels.size(); ++i)
             if (a.pixels[i].x != b.pixels[i].x) ++changed;
         check(changed > 20, "density animation changes rendered pixels");
+        auto backlit = fog::make_scene(8, "uniform");
+        backlit.camera.origin = {0, 0, -3};
+        backlit.direction_to_light = {0, 0, 1};
+        backlit.ground = false;
+        auto pixel_settings = settings;
+        pixel_settings.width = pixel_settings.height = 1;
+        cpu->render(backlit, pixel_settings, a);
+        backlit.direction_to_light = {0, 0, -1};
+        cpu->render(backlit, pixel_settings, b);
+        check(a.pixels.front().x > b.pixels.front().x,
+              "positive HG anisotropy brightens forward scattering through backlit fog");
+
+        pixel_settings.step_size = 0.0001f;
+        backlit.bounds.upper.z = 1000000;
+        rejects([&] { cpu->render(backlit, pixel_settings, a); }, "reject excessive ray step count");
+        rejects([&] {
+            fog::integrate_volume(ray, constant.view(), backlit.bounds, pixel_settings, source, bg);
+        }, "public integrator also rejects excessive step count");
+
         auto layered = fog::make_scene(16, "layered");
         const auto span = layered.bounds.upper-layered.bounds.lower;
         check(span.x*span.y*span.z > 8, "layered fog has a larger world-space extent");
@@ -90,7 +109,10 @@ int main() {
         for (int i = 0; i < 25; ++i) meter.record(0.04);
         near(static_cast<float>(meter.fps()), 25, 1e-4f, "FPS rolling window expires older periods");
         rejects([&] { meter.record(0); }, "reject invalid frame period");
-        rejects([] { fog::make_renderer("cuda"); }, "must reject unimplemented GPU backend");
+        rejects([] { fog::make_renderer("unknown"); }, "reject unknown backend");
+        for (const auto& backend : fog::renderer_backends())
+            if (!backend.unavailable_reason.empty())
+                rejects([&] { fog::make_renderer(backend.name); }, "reject unavailable backend");
         rejects([] { fog::DensityVolume invalid(1); }, "invalid volume");
         settings.step_size = std::numeric_limits<float>::quiet_NaN();
         rejects([&] { cpu->render(scene, settings, a); }, "NaN step");

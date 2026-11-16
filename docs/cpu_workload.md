@@ -12,7 +12,7 @@ Compiler optimization and the CPU integration loop are retained. There is no art
 
 ## Local pilot: October 30, 2026
 
-Machine: Apple M5, arm64. Release build using the command-line Apple Clang compiler. These are exploratory local measurements, not Euler results or a guarantee for every camera and machine.
+Machine: Apple M5, arm64. Release build using the command-line Apple Clang compiler. These exploratory measurements use the earlier `fog-v1` lighting model on the local development machine.
 
 | Measurement | Settings | Observed result |
 | --- | --- | --- |
@@ -21,6 +21,8 @@ Machine: Apple M5, arm64. Release build using the command-line Apple Clang compi
 | Larger layered animated app | Default Comparison | 195.59 ms CPU render median; 4.87 median displayed FPS; displayed FPS range 4.11-5.06 |
 
 Static rows use two warmups and seven measured renders. The animated row uses twelve frames and discards the first two, leaving ten samples. The animated camera and density deformation differ from the static headless reference. The rows describe different workloads and timing scopes; they do not measure an implementation speedup.
+
+On November 15, 2026, the same animated Comparison pilot with `fog-v2` measured 203.63 ms median CPU render time, 208.59 ms median frame period, and 4.70 median displayed FPS on the local Apple M5. This run also discarded the first two of twelve frames.
 
 ## Reproduce
 
@@ -50,4 +52,4 @@ make
 
 Viewer JSON records `render_ms`, `render_call_ms`, `frame_work_ms`, actual start-to-start `frame_period_ms`, rolling `viewer_fps`, image dimensions, grid size, step, scene preset, fog size, simulation time, and image hash. The first frame has no previous frame period, so its period and displayed FPS start at zero. Frame timing is measured by the existing shared meter for all rendering backends.
 
-Keep the scene, camera, animation state, bounds, resolution, grid, step, and precision fixed when comparing CPU and future GPU implementations. Use Euler compute-node measurements for final project results. There is no CUDA, OpenMP, or Metal backend in this version.
+Keep the scene, camera, animation state, bounds, resolution, grid, step, and precision fixed when comparing CPU and future GPU implementations. Use Euler compute-node measurements for final project results. The optional OpenMP and CUDA slots await the parallel renderer implementations.

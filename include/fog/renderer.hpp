@@ -2,6 +2,7 @@
 
 #include "fog/volume.hpp"
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -42,17 +43,41 @@ struct Image {
     int width = 0, height = 0;
     std::vector<Vec3> pixels; // linear RGB, top row first
 };
-struct RenderStats { double render_ms = 0; int cpu_threads = 1; };
+struct RenderStats {
+    double render_ms = 0; // pixel loop on CPU, kernel on CUDA
+    int cpu_threads = 1; // zero for device rendering
+    std::optional<double> kernel_ms = std::nullopt;
+    std::optional<double> upload_ms = std::nullopt;
+    std::optional<double> download_ms = std::nullopt;
+};
+
+enum class DensityAccess { global, texture };
+struct BackendOptions {
+    int threads = 0; // OpenMP runtime default
+    int block_x = 16, block_y = 16;
+    DensityAccess density_access = DensityAccess::global;
+};
+
+struct BackendInfo {
+    const char* name;
+    const char* description;
+    std::string unavailable_reason; // empty when ready
+};
+
+inline constexpr const char* model_version = "fog-v2";
 
 class Renderer {
 public:
     virtual ~Renderer() = default;
     virtual const char* name() const = 0;
+    // Synchronous: all pixels must be readable on the host when this returns.
     virtual RenderStats render(const Scene&, const RenderSettings&, Image&) = 0;
 };
 
-// Current implementation: "cpu" only. Unknown/unavailable backends throw.
-std::unique_ptr<Renderer> make_renderer(const std::string& backend = "cpu");
+// Unknown and unavailable backends throw. CPU support is always built in.
+std::unique_ptr<Renderer> make_renderer(const std::string& backend = "cpu",
+                                        const BackendOptions& options = {});
+std::vector<BackendInfo> renderer_backends();
 void validate(const Scene&, const RenderSettings&);
 
 // Shared numerical model, also exposed for analytical correctness checks.

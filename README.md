@@ -73,12 +73,13 @@ The layered scene contains eight overlapping cloud plumes and three wavy fog ban
 
 Select Preview under **Quality**, or launch with `python3 scripts/run_viewer.py --workload preview` for faster interaction. Changing the resolution, density grid, step, scene, or fog size selects Custom settings.
 
-In a local Apple M5 pilot on October 30, 2026, the default animated app measured about **4.9 FPS** with a CPU render median of **196 ms/frame**, after discarding the first two of twelve frames. These are local exploratory results; performance varies with hardware, view, and settings. The heavier workload increases actual ray-marching work, with no added delay or 10-FPS cap. Future CPU/GPU comparisons must hold the scene, camera, animation state, grid, resolution, and step fixed. See `docs/cpu_workload.md` for measurement details.
+On the local Apple M5 on November 15, 2026, the default animated app measured a median of **4.7 displayed FPS** and **204 ms** of CPU render time after discarding the first two of twelve frames. The timings vary with hardware, view, and settings. The heavier workload increases actual ray-marching work, with no added delay or 10-FPS cap. Future CPU/GPU comparisons must hold the scene, camera, animation state, grid, resolution, and step fixed. See `docs/cpu_workload.md` for measurement details.
 
 ### Controls
 
 | Control | Action |
 | --- | --- |
+| Backend selector | Switch among available renderers while keeping the scene and camera |
 | Left drag over image | Orbit the camera; disables automatic orbit |
 | Mouse wheel over image | Zoom |
 | Space / Pause | Pause or resume fog animation and automatic orbit |
@@ -95,18 +96,17 @@ The controls panel scrolls on smaller windows. The fog animation deforms samplin
 ### Shared display and FPS
 
 ```text
-CPU Renderer  ──┐
-               ├── Image (linear RGB) ── OpenGLPresenter ── same window and controls
-GPU Renderer* ─┘                                  │
-                                            same FrameMeter
-* future backend
+cpu    ──┐
+openmp ──┼── Image (linear RGB) ── OpenGLPresenter ── shared window and controls
+cuda   ──┘                                  │
+                                       shared FrameMeter
 ```
 
 `src/opengl_presenter.cpp` owns the OpenGL texture and common display transform. `include/fog/frame_meter.hpp` measures rolling frame periods. Neither component selects a rendering backend. `src/viewer.cpp` calls the chosen `Renderer` through the common API and composes the shared UI.
 
-**FPS** uses a rolling average of start-to-start frame periods, including CPU rendering, conversion, upload, UI work, presentation, and pacing. **Frame** is the corresponding average frame period in milliseconds. **Render** is the renderer's own measured pixel-loop time for the current CPU backend. These are separate values; FPS is not computed as `1000 / render_ms`.
+**FPS** uses a rolling average of start-to-start frame periods, including rendering, conversion, upload, UI work, presentation, and pacing. **Frame** is the corresponding average frame period. **Render** shows backend work, with separate CUDA event timing when supplied. Switching backends resets the rolling FPS window, and frame captures identify the backend that produced each image.
 
-Only the CPU backend is implemented today. A future CUDA renderer will return the same `Image` and use this existing display and FPS code. GPU event timing, when added, will be a separate backend measurement. OpenGL can use the graphics driver for presentation; all current density sampling and ray marching happen on the calling CPU thread.
+The serial CPU is ready. The OpenMP and CUDA extension files are wired into optional builds with the same display, FPS, and headless paths. Use `--list-backends` to see build and runtime availability. See the [team handoff](docs/team_handoff.md) for optional build flags and ownership.
 
 For app smoke checks with a desktop display:
 
@@ -152,7 +152,7 @@ Open `outputs/fog.png` to see the result. The default scene contains a bounded f
 ./build/fog_render --help
 ```
 
-The basic version supports `--backend cpu`. Requesting another backend produces an error. There is no automatic backend fallback.
+The default build enables the serial renderer. An unavailable backend request fails with a reason. Use `--list-backends` to see the available choices.
 
 ### Run on Euler
 
@@ -162,7 +162,7 @@ From the repository root on Euler, check `c++ --version` and `make --version`. L
 sbatch slurm/cpu_reference.sbatch
 ```
 
-The job builds the headless renderer, runs it on a compute node, and writes the image, linear RGB reference, and timing JSON under `outputs/`. The template still needs an Euler run to verify the cluster setup.
+The job uses a build directory keyed by Slurm job ID and writes the image, linear RGB reference, and timing JSON under `outputs/`. See the [team handoff](docs/team_handoff.md#integration-and-benchmarking-owner) for the shared benchmark job and options. The templates still need an Euler run.
 
 ## Call the API
 
@@ -188,7 +188,7 @@ make build/render_api
 ./build/render_api
 ```
 
-Applications receive a common `Image` containing **linear floating-point RGB**, independent of presentation. A future GPU renderer can implement the same `Renderer` interface and register in `make_renderer()`. Scene generation, CLI configuration, and image export can remain shared.
+Applications receive a common `Image` containing **linear floating-point RGB**, independent of presentation. The optional backend factories are already registered. The [team handoff](docs/team_handoff.md) explains how to implement them using the shared per-pixel model.
 
 ## Rendering model
 
@@ -212,14 +212,14 @@ The headless CLI retains a default `64^3` grid and the original `[-1,1]^3` fog b
 | `.pfm` | Optional 32-bit linear RGB, suitable for future CPU/GPU error comparisons |
 | `.json` | Headless settings/timing summary, or viewer per-frame settings, frame periods, FPS, and render times |
 
-PFM uses little-endian float RGB and bottom-to-top rows. Compare future backend outputs in linear RGB before tone mapping or quantization.
+PFM uses little-endian float RGB and bottom-to-top rows. Use `python3 scripts/compare_pfm.py reference.pfm candidate.pfm` to compare linear RGB before tone mapping or quantization. Regenerate references from `fog-v1` before comparing with the corrected `fog-v2` lighting model.
 
 ```sh
 ./build/fog_render --warmup 1 --repeats 5 \
   --output outputs/timing.ppm --metrics outputs/timing.json
 ```
 
-`render_ms` measures the serial pixel loop, including background shading, density sampling, and integration. It excludes image allocation, camera preparation, scene generation, file export, and PNG conversion. `call_wall_ms` covers the complete `render()` call, including validation and image allocation when needed. `scene_setup_ms` records volume generation and initial scene validation. Warmups are omitted from the sample array.
+`render_ms` measures the serial pixel loop, including background shading, density sampling, and integration. It excludes image allocation, camera preparation, scene generation, file export, and PNG conversion. `call_wall_ms` covers the complete `render()` call, including validation and image allocation when needed. `scene_setup_ms` records volume generation and initial scene validation. `backend_init_ms` covers backend creation. The sample array excludes warmups and preserves the actual render thread count, along with optional kernel and transfer timings.
 
 These CPU measurements are not CUDA kernel timings or viewer frame times. Formal experiments should run on Euler compute nodes. Record the CPU model and actual compiler flags with each experiment; the executable records the compiler version but does not infer arbitrary external build flags.
 
@@ -249,9 +249,9 @@ include/fog/       Math, density volume, public renderer and image API
 src/               CPU renderer, shared OpenGL presenter, desktop app, CLI, and exports
 examples/          Minimal API client
 tests/             Analytical and end-to-end checks
-scripts/           Cross-platform app launcher and PNG conversion helper
-slurm/             Single-CPU Euler job template
-docs/design.md     Numerical conventions and future backend contract
+scripts/           Viewer launcher, PFM comparison, and PNG conversion
+slurm/             CPU reference and general benchmark templates
+docs/design.md     Numerical conventions and backend contract
 ```
 
-The serial CPU renderer and basic interactive OpenGL viewer are implemented. OpenMP, CUDA global-memory and texture variants, block-shape sweeps, Nsight profiling, and final plots remain future work. The existing `Renderer` boundary is the extension point; those backend implementations have not been added or validated.
+OpenMP and CUDA execution, the formal sweeps, Nsight profiling, and final plots are team implementation tasks.

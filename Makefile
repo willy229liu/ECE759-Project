@@ -2,7 +2,7 @@ CXX ?= c++
 CPPFLAGS += -Iinclude
 CXXFLAGS ?= -O3 -std=c++17 -Wall -Wextra -Wpedantic
 BUILD ?= build
-CORE := $(BUILD)/volume.o $(BUILD)/cpu_renderer.o $(BUILD)/image.o
+CORE := $(BUILD)/volume.o $(BUILD)/render_scene.o $(BUILD)/render_backends.o $(BUILD)/cpu_renderer.o $(BUILD)/image.o
 
 .PHONY: all test clean
 all: $(BUILD)/fog_render
