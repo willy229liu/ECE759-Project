@@ -233,6 +233,22 @@ make test
 
 Checks cover manual interpolation, parallel/inside/missing ray-box intersections, integration against the homogeneous-volume analytical solution, occlusion and the final partial step, deterministic pixels, single-thread statistics, invalid inputs, PPM/PFM export, timing JSON, and PNG integrity.
 
+### Compare backends against the serial reference
+
+`scripts/validate.py` renders several small cases (all scenes, both cameras, odd image sizes) and checks that every available backend matches the serial CPU image. It also checks that serial is repeatable, that OpenMP gives the same image for different thread counts, and that CUDA block shapes give the same image. CUDA texture access is only reported, not pass or fail. It uses only the Python standard library.
+
+```sh
+# Local (laptop). Backends that are not built are skipped.
+make
+python3 scripts/validate.py
+
+# Euler. OpenMP and CUDA must be built, or the run fails.
+sbatch slurm/validate.sbatch
+sbatch slurm/validate.sbatch --full   # adds the 720 x 720, 256^3 case
+```
+
+Limits: OpenMP must match exactly (RMSE 0, max abs 0). The CUDA limits start at RMSE 1e-4 and max abs 1e-3 on linear RGB. Set them after the first CUDA pilot with `--cuda-rmse` and `--cuda-abs`, then keep them fixed. Both backends are still empty, so until they are implemented the local run only checks serial and the Euler job fails on purpose.
+
 Headless CMake build, also useful on compute nodes without a display:
 
 ```sh
