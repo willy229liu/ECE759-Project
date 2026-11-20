@@ -88,7 +88,6 @@ On the local Apple M5 on November 15, 2026, the earlier 640 x 360 default animat
 | Scene, extinction, light, exposure | Change the scene and appearance live |
 | Fog size | Expand or shrink the fog bounds while keeping the bottom fixed |
 | Quality controls | Switch Comparison/Preview, or change the square image size (160-3840 px), density grid size (16-512), and ray step |
-| Floor and background | The checkerboard floor is off by default. Pick a solid background color (dark by default) or return to the sky gradient |
 | Save PNG | Save the rendered image under `Pictures/FogLab` in the user directory |
 | Esc | Close the app |
 

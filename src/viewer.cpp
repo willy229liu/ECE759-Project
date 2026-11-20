@@ -108,9 +108,6 @@ struct App {
     double time = 0;
     bool paused = false, orbit = true, animate = true;
     int width = 720, volume_size = 64, preset = 0, workload = 1;
-    bool show_floor = false;
-    bool solid_background = true;
-    float background[3] = {0.02f, 0.02f, 0.03f};
     std::string status = "Drag the scene to look around.";
     double notice_until = 0;
     void reset_camera() {
@@ -150,9 +147,9 @@ struct App {
         scene.density_offset = animate ? fog::Vec3{0.14f*static_cast<float>(std::sin(time*0.75)),
             0.08f*static_cast<float>(std::sin(time*0.53)), 0.12f*static_cast<float>(std::sin(time*0.63))} : fog::Vec3{};
         scene.light_radiance = {light_intensity, light_intensity*0.97f, light_intensity*0.90f};
-        scene.ground = show_floor;
-        scene.solid_background = solid_background;
-        scene.background_color = {background[0], background[1], background[2]};
+        scene.ground = false;
+        scene.solid_background = true;
+        scene.background_color = {0.02f, 0.02f, 0.03f};
         settings.width = width; settings.height = width;
     }
 };
@@ -279,12 +276,6 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
     ImGui::TextDisabled("Density grid size (N^3)"); ImGui::SetNextItemWidth(-1);
     ImGui::SliderInt("##volume", &app.volume_size, 16, 512, "%d^3");
     if (ImGui::IsItemDeactivatedAfterEdit()) { app.regenerate(); app.workload = 2; }
-    ImGui::Checkbox("Show checkerboard floor", &app.show_floor);
-    ImGui::Checkbox("Solid color background", &app.solid_background);
-    if (app.solid_background) {
-        ImGui::SetNextItemWidth(-1);
-        ImGui::ColorEdit3("##bgcolor", app.background);
-    }
     ImGui::TextDisabled("Ray step (world units)"); ImGui::SetNextItemWidth(-1);
     if (ImGui::SliderFloat("##step", &app.settings.step_size, 0.005f, 0.07f, "%.4f")) app.workload = 2;
     section("EXPORT");
