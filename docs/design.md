@@ -33,7 +33,7 @@ The interactive app defaults to automatic camera orbit and smoothly deformed den
 
 Normal startup now uses the larger `layered` scene and Comparison workload: `720 x 720` (square), `256^3`, and step `0.0125`. Eight plumes and three fog bands occupy a `4 x 3.2 x 4` world-space box. Preview remains available for faster interaction. The original static scene and CLI defaults remain available. See `cpu_workload.md` for the local pilot and timing boundaries. Viewer frame statistics now retain both actual frame periods/FPS and the settings used for each rendered frame.
 
-Formal workload scaling uses square image resolutions of `720 x 720` and `1440 x 1440`. The larger image has four times as many pixels. Hold the density grid, camera, scene, and march step fixed when measuring this resolution change. Optional presentation comparisons can place two square views side by side.
+Formal workload scaling runs headlessly on Euler at square image resolutions of `720 x 720` and `1440 x 1440`. The larger image has four times as many pixels. Hold the density grid, camera, scene, and march step fixed when measuring this resolution change. Interactive presentation uses `720 x 720`. Optional presentation comparisons can place two square views side by side.
 
 ## Numerical conventions
 
@@ -76,7 +76,7 @@ The serial backend gives the reference loop, and OpenMP and CUDA have independen
 
 The Make build, CMake/Ninja desktop build, numerical tests, CLI tests, API example, PNG export, and a `256^3`-volume smoke render were checked locally on Apple Silicon. The native OpenGL app was launched and inspected with a functioning FPS panel and pause/resume controls. Animated frames produced different pixel hashes; paused frames matched exactly. CMake uses a Release build with the command-line Apple Clang compiler. The separate Make path defaults to `-O3 -std=c++17 -Wall -Wextra -Wpedantic`.
 
-The Windows/MSVC build configuration is prepared but has not yet been verified on Windows. No Euler run, OpenMP backend, CUDA compilation, or CUDA device execution has been verified.
+Euler single-CPU compilation, numerical tests, image export, and repeated timing were verified on November 20, 2026 in Slurm job 124975. A same-allocation resolution pilot in job 124977 produced 1.698 seconds per 720 x 720 frame and 6.766 seconds per 1440 x 1440 frame on an AMD EPYC 9254 with GCC 14.3.1. These headless times and local Apple M5 viewer FPS describe different hardware and camera configurations. Windows/MSVC execution and the OpenMP and CUDA implementations remain validation tasks.
 
 Reference documentation for later work:
 

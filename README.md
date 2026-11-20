@@ -69,7 +69,7 @@ python3 scripts/run_viewer.py
 | Comparison (default) | 720 x 720 | 256^3 | 0.0125 |
 | Preview | 360 x 360 | 64^3 | 0.05 |
 
-Formal CPU/OpenMP/CUDA comparisons use square images at **720 x 720** and **1440 x 1440**, with the same scene, camera, density grid, and step size within each comparison. A 1440 x 1440 image contains four times as many pixels as a 720 x 720 image.
+Formal CPU/OpenMP/CUDA comparisons run headlessly on Euler at square image resolutions of **720 x 720** and **1440 x 1440**, with the same scene, camera, density grid, and step size within each comparison. A 1440 x 1440 image contains four times as many pixels as a 720 x 720 image. The interactive presentation uses **720 x 720** with the shared OpenGL display and FPS panel.
 
 The layered scene contains eight overlapping cloud plumes and three wavy fog bands. Its bounding volume spans `4 x 3.2 x 4` world units, compared with `2 x 2 x 2` for the original scene. The **Fog size** slider can expand it further. The lighting model remains the existing simple directional source.
 
@@ -164,7 +164,7 @@ From the repository root on Euler, check `c++ --version` and `make --version`. L
 sbatch slurm/cpu_reference.sbatch
 ```
 
-The job uses a build directory keyed by Slurm job ID and writes the PNG image, linear RGB reference, and timing JSON under `outputs/`. See the [team handoff](docs/team_handoff.md#integration-and-benchmarking-owner) for the shared benchmark job and options. The templates still need an Euler run.
+The job uses a build directory keyed by Slurm job ID and writes the PNG image, linear RGB reference, and timing JSON under `outputs/`. See the [team handoff](docs/team_handoff.md#integration-and-benchmarking-owner) for the shared benchmark job and options. The serial CPU path passed Euler build, numerical, and export tests in Slurm job 124975 on November 20, 2026. In a separate same-allocation resolution pilot (job 124977, AMD EPYC 9254, GCC 14.3.1, one CPU), the median render times were 1.698 seconds at 720 x 720 and 6.766 seconds at 1440 x 1440, using the layered scene, 256^3 grid, and step 0.0125. Viewer FPS depends on the presentation machine and the current camera; use matched headless runs for backend comparisons.
 
 ## Call the API
 
