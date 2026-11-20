@@ -83,7 +83,7 @@ sbatch --cpus-per-task=4 slurm/benchmark.sbatch openmp --threads 4
 sbatch --gres=gpu:1 slurm/benchmark.sbatch cuda --block-x 16 --block-y 8 --density-access global
 ```
 
-Each formal run writes `outputs/bench-<job-id>-<backend>.{ppm,pfm,json}` plus build provenance. The default is an angled `layered` scene, `720 × 720` square image, `256³` grid, and `0.0125` world-unit step, with no floor and a solid dark background (`--no-ground --background 0.02`). Pilot `1440 × 1440` and `0.025` as the other settings. Use identical workload arguments within each comparison and retain the logs, raw timings, compiler/toolkit, hardware, CPU affinity, and job metadata. For same-node measurements, build all enabled backends in a single allocation and run the CLI with the same arguments for each. Warm up each configuration and collect 30 or more timed repetitions. Keep profiling separate from the timing runs.
+Each formal run writes `outputs/bench-<job-id>-<backend>.{ppm,pfm,json}` plus build provenance. The default is an angled `layered` scene, `720 × 720` square image, `256³` grid, and `0.0125` world-unit step, with no floor and a solid dark background (`--no-ground --background 0.02`). Use `1440 × 1440` as the second square resolution, with `0.025` as the other pilot step size. Use identical workload arguments within each comparison and retain the logs, raw timings, compiler/toolkit, hardware, CPU affinity, and job metadata. For same-node measurements, build all enabled backends in a single allocation and run the CLI with the same arguments for each. Warm up each configuration and collect 30 or more timed repetitions. Keep profiling separate from the timing runs.
 
 | Metric | Field and interpretation |
 | --- | --- |
@@ -91,6 +91,8 @@ Each formal run writes `outputs/bench-<job-id>-<backend>.{ppm,pfm,json}` plus bu
 | Backend work | `render_ms` covers the serial/OpenMP loop or CUDA kernel. Use `kernel_ms` for CUDA-only comparisons and `upload_ms`/`download_ms` for measured transfers. |
 | Setup | `backend_init_ms` covers factory creation. `scene_setup_ms` covers scene creation and validation. Report warmup and any setup or caching policy. |
 | Viewer | `frames[].backend`, `render_call_ms`, `frame_period_ms`, and `viewer_fps` record the active backend and shared frame meter. The reset frame starts at zero. |
+
+If a presentation comparison needs two views, place two square images side by side with the same image size, scene, camera, and simulation time. Measure backend performance independently of the combined presentation layout.
 
 For a live demo, start on a display-equipped machine. Build both optional backends when the toolchain provides them and use the backend selector. CUDA flags configure that renderer when selected; switching preserves the current scene, render settings, and camera. Build flags select separate launcher build folders.
 

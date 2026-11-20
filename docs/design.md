@@ -33,6 +33,8 @@ The interactive app defaults to automatic camera orbit and smoothly deformed den
 
 Normal startup now uses the larger `layered` scene and Comparison workload: `720 x 720` (square), `256^3`, and step `0.0125`. Eight plumes and three fog bands occupy a `4 x 3.2 x 4` world-space box. Preview remains available for faster interaction. The original static scene and CLI defaults remain available. See `cpu_workload.md` for the local pilot and timing boundaries. Viewer frame statistics now retain both actual frame periods/FPS and the settings used for each rendered frame.
 
+Formal workload scaling uses square image resolutions of `720 x 720` and `1440 x 1440`. The larger image has four times as many pixels. Hold the density grid, camera, scene, and march step fixed when measuring this resolution change. Optional presentation comparisons can place two square views side by side.
+
 ## Numerical conventions
 
 - All stored density and rendering arithmetic use `float`; timing and summary statistics use `double`.

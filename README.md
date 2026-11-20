@@ -69,6 +69,8 @@ python3 scripts/run_viewer.py
 | Comparison (default) | 720 x 720 | 256^3 | 0.0125 |
 | Preview | 360 x 360 | 64^3 | 0.05 |
 
+Formal CPU/OpenMP/CUDA comparisons use square images at **720 x 720** and **1440 x 1440**, with the same scene, camera, density grid, and step size within each comparison. A 1440 x 1440 image contains four times as many pixels as a 720 x 720 image.
+
 The layered scene contains eight overlapping cloud plumes and three wavy fog bands. Its bounding volume spans `4 x 3.2 x 4` world units, compared with `2 x 2 x 2` for the original scene. The **Fog size** slider can expand it further. The lighting model remains the existing simple directional source.
 
 Select Preview under **Quality**, or launch with `python3 scripts/run_viewer.py --workload preview` for faster interaction. Changing the resolution, density grid, step, scene, or fog size selects Custom settings.
