@@ -83,7 +83,7 @@ sbatch --cpus-per-task=4 slurm/benchmark.sbatch openmp --threads 4
 sbatch --gres=gpu:1 slurm/benchmark.sbatch cuda --block-x 16 --block-y 8 --density-access global
 ```
 
-Each formal run writes `outputs/bench-<job-id>-<backend>.{ppm,pfm,json}` plus build provenance. The default is an angled `layered` scene, `640 × 360` image, `256³` grid, and `0.0125` world-unit step. Pilot `1280 × 720` and `0.025` as the other settings. Use identical workload arguments within each comparison and retain the logs, raw timings, compiler/toolkit, hardware, CPU affinity, and job metadata. For same-node measurements, build all enabled backends in a single allocation and run the CLI with the same arguments for each. Warm up each configuration and collect 30 or more timed repetitions. Keep profiling separate from the timing runs.
+Each formal run writes `outputs/bench-<job-id>-<backend>.{ppm,pfm,json}` plus build provenance. The default is an angled `layered` scene, `720 × 720` square image, `256³` grid, and `0.0125` world-unit step, with no floor and a solid dark background (`--no-ground --background 0.02`). Pilot `1440 × 1440` and `0.025` as the other settings. Use identical workload arguments within each comparison and retain the logs, raw timings, compiler/toolkit, hardware, CPU affinity, and job metadata. For same-node measurements, build all enabled backends in a single allocation and run the CLI with the same arguments for each. Warm up each configuration and collect 30 or more timed repetitions. Keep profiling separate from the timing runs.
 
 | Metric | Field and interpretation |
 | --- | --- |

@@ -79,7 +79,8 @@ PreparedFrame prepare_frame(const Scene& scene, const RenderSettings& settings, 
     return {settings, scene.bounds, scene.camera.origin, forward, right, up,
             normalized(scene.direction_to_light), scene.albedo * scene.light_radiance,
             scene.density_offset, scale, static_cast<float>(settings.width) / settings.height,
-            scene.phase_g, scene.ground};
+            scene.phase_g, scene.ground,
+            scene.solid_background, scene.background_color};
 }
 } // namespace detail
 

@@ -14,6 +14,8 @@ struct PreparedFrame {
     Vec3 origin, forward, right, up, light, scattering, density_offset;
     float scale, aspect, phase_g;
     bool ground;
+    bool solid_background;
+    Vec3 background_color;
 };
 
 // Host-side validation, camera setup and output allocation for all backends.
@@ -64,7 +66,7 @@ FOG_HOST_DEVICE inline Vec3 march(const Ray& ray, const Sampler& volume, const B
     return color + bg * transmittance;
 }
 
-FOG_HOST_DEVICE inline Vec3 background(const Ray& ray, Vec3 light, bool ground, float& max_distance) {
+FOG_HOST_DEVICE inline Vec3 background(const Ray& ray, Vec3 light, bool ground, bool solid, Vec3 solid_color, float& max_distance) {
     max_distance = 1.0e30f;
     if (ground && ray.direction.y < -1.0e-6f) {
         const float t = (-1.08f - ray.origin.y) / ray.direction.y;
@@ -78,6 +80,7 @@ FOG_HOST_DEVICE inline Vec3 background(const Ray& ray, Vec3 light, bool ground, 
             return lerp(lit, {0.35f,0.48f,0.63f}, 1 - ::expf(-0.018f*t));
         }
     }
+    if (solid) return solid_color;
     const float sky = 0.5f + 0.5f*ray.direction.y;
     return lerp({0.55f,0.68f,0.83f}, {0.16f,0.30f,0.51f}, sky < 0 ? 0 : (sky > 1 ? 1 : sky));
 }
@@ -88,7 +91,7 @@ FOG_HOST_DEVICE inline Vec3 shade_pixel(const PreparedFrame& frame, int x, int y
     const float v = (1 - 2.0f*(y+0.5f)/frame.settings.height)*frame.scale;
     const Ray ray{frame.origin, normalized(frame.forward + frame.right*u + frame.up*v)};
     float max_distance;
-    const Vec3 bg = background(ray, frame.light, frame.ground, max_distance);
+    const Vec3 bg = background(ray, frame.light, frame.ground, frame.solid_background, frame.background_color, max_distance);
     // Both the camera ray and direction to light are opposite to photon travel.
     const Vec3 source = frame.scattering * phase(dot(ray.direction, frame.light), frame.phase_g);
     return march(ray, volume, frame.bounds, frame.settings, source, bg, max_distance, frame.density_offset);

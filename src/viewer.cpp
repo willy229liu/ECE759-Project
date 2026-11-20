@@ -11,14 +11,13 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <cstdio>
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
 
 namespace {
 using Clock = std::chrono::steady_clock;
-constexpr int render_widths[] = {320,640,960,1280};
-constexpr int volume_sizes[] = {64,128,256};
 const char* const scene_names[] = {"layered","fog","uniform","empty"};
 struct Options {
     fog::BackendOptions backend_options;
@@ -103,23 +102,26 @@ struct App {
     fog::Image image;
     fog::FrameMeter meter;
     fog::RenderStats render_stats;
-    float yaw = 0.753f, pitch = 0.309f, distance = 4.6f, exposure = 1.3f;
+    float yaw = 0.753f, pitch = 0.309f, distance = 6.8f, exposure = 1.3f;
     float light_intensity = 11.0f;
     float fog_size = 1;
     double time = 0;
     bool paused = false, orbit = true, animate = true;
-    int quality = 1, volume = 0, preset = 0, workload = 1;
+    int width = 720, volume_size = 64, preset = 0, workload = 1;
+    bool show_floor = false;
+    bool solid_background = true;
+    float background[3] = {0.02f, 0.02f, 0.03f};
     std::string status = "Drag the scene to look around.";
     double notice_until = 0;
     void reset_camera() {
-        yaw = 0.753f; pitch = 0.309f; distance = preset == 0 ? 6.5f : 4.6f;
+        yaw = 0.753f; pitch = 0.309f; distance = preset == 0 ? 6.8f : 4.6f;
         scene.camera.target = preset == 0 ? fog::Vec3{0,0.45f,0} : fog::Vec3{};
     }
     void regenerate() {
-        scene.volume = fog::make_volume(volume_sizes[volume], scene_names[preset]);
+        scene.volume = fog::make_volume(volume_size, scene_names[preset]);
     }
     void select_scene() {
-        scene = fog::make_scene(volume_sizes[volume], scene_names[preset]);
+        scene = fog::make_scene(volume_size, scene_names[preset]);
         base_bounds = scene.bounds;
         fog_size = 1;
         reset_camera();
@@ -128,8 +130,8 @@ struct App {
         workload = selection;
         if (selection == 2) return;
         preset = 0;
-        quality = selection == 1 ? 1 : 0;
-        volume = selection == 1 ? 2 : 0;
+        width = selection == 1 ? 720 : 360;
+        volume_size = selection == 1 ? 256 : 64;
         settings.step_size = selection == 1 ? 0.0125f : 0.05f;
         settings.extinction = 3;
         time = 0;
@@ -148,7 +150,10 @@ struct App {
         scene.density_offset = animate ? fog::Vec3{0.14f*static_cast<float>(std::sin(time*0.75)),
             0.08f*static_cast<float>(std::sin(time*0.53)), 0.12f*static_cast<float>(std::sin(time*0.63))} : fog::Vec3{};
         scene.light_radiance = {light_intensity, light_intensity*0.97f, light_intensity*0.90f};
-        settings.width = render_widths[quality]; settings.height = settings.width*9/16;
+        scene.ground = show_floor;
+        scene.solid_background = solid_background;
+        scene.background_color = {background[0], background[1], background[2]};
+        settings.width = width; settings.height = width;
     }
 };
 
@@ -176,19 +181,48 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
     ImGui::TextDisabled("LIVE SCENE"); ImGui::SameLine();
     ImGui::TextColored({0.4f,0.87f,0.79f,1}, "%s", app.paused ? "  PAUSED" : "  PLAYING");
     const ImVec2 region = ImGui::GetContentRegionAvail();
-    float w = region.x, h = w*9/16;
-    if (h > region.y) { h = region.y; w = h*16/9; }
+    const float w = std::min(region.x, region.y), h = w;
     const ImVec2 start = ImGui::GetCursorPos();
     ImGui::SetCursorPos({start.x+(region.x-w)*0.5f, start.y+(region.y-h)*0.5f});
     ImGui::Image(static_cast<ImTextureID>(presenter.texture()), {w,h});
     const bool hovered = ImGui::IsItemHovered();
+    {
+        // FPS, voxel count and pixel count in the top-right corner of the image.
+        const long long n = app.scene.volume.size();
+        char lines[3][48];
+        std::snprintf(lines[0], sizeof(lines[0]), "%.1f FPS", app.meter.fps());
+        std::snprintf(lines[1], sizeof(lines[1]), "%lld voxels (%lld^3)", n*n*n, n);
+        std::snprintf(lines[2], sizeof(lines[2]), "%lld pixels (%d x %d)",
+                      static_cast<long long>(app.settings.width)*app.settings.height,
+                      app.settings.width, app.settings.height);
+        ImFont* font = ImGui::GetFont();
+        const float sizes[3] = {ImGui::GetFontSize()*1.6f, ImGui::GetFontSize(), ImGui::GetFontSize()};
+        float box_width = 0, box_height = 0;
+        for (int i = 0; i < 3; ++i) {
+            const ImVec2 t = font->CalcTextSizeA(sizes[i], 1.0e30f, 0, lines[i]);
+            if (t.x > box_width) box_width = t.x;
+            box_height += t.y + 2;
+        }
+        const ImVec2 corner = ImGui::GetItemRectMax();
+        const ImVec2 top_left = {corner.x-box_width-18, ImGui::GetItemRectMin().y+8};
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->AddRectFilled({top_left.x-6, top_left.y-3}, {top_left.x+box_width+6, top_left.y+box_height+3},
+                            IM_COL32(0,0,0,150), 4);
+        float y = top_left.y;
+        for (int i = 0; i < 3; ++i) {
+            const ImVec2 t = font->CalcTextSizeA(sizes[i], 1.0e30f, 0, lines[i]);
+            const ImU32 color = i == 0 ? IM_COL32(110,240,200,255) : IM_COL32(210,215,220,255);
+            draw->AddText(font, sizes[i], {top_left.x+box_width-t.x, y}, color, lines[i]);
+            y += t.y + 2;
+        }
+    }
     if (hovered) {
         if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0)) {
             app.yaw -= io.MouseDelta.x*0.008f;
             app.pitch = std::clamp(app.pitch+io.MouseDelta.y*0.006f, -0.1f, 1.3f);
             app.orbit = false;
         }
-        app.distance = std::clamp(app.distance*std::exp(-io.MouseWheel*0.12f), 2.3f, 14.0f);
+        app.distance = std::clamp(app.distance*std::exp(-io.MouseWheel*0.12f), 1.2f, 14.0f);
     }
     ImGui::EndChild(); ImGui::SameLine(0,14);
     ImGui::BeginChild("Controls", {panel_width, available.y-31}, true);
@@ -225,7 +259,7 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
         app.select_scene(); app.workload = 2;
     }
     ImGui::TextDisabled("Fog size"); ImGui::SetNextItemWidth(-1);
-    if (ImGui::SliderFloat("##fog-size", &app.fog_size, 0.7f, 1.8f, "%.2fx")) app.workload = 2;
+    if (ImGui::SliderFloat("##fog-size", &app.fog_size, 0.7f, 3.0f, "%.2fx")) app.workload = 2;
     ImGui::TextDisabled("Fog extinction"); ImGui::SetNextItemWidth(-1);
     ImGui::SliderFloat("##extinction", &app.settings.extinction, 0, 8, "%.2f");
     ImGui::TextDisabled("Light intensity"); ImGui::SetNextItemWidth(-1);
@@ -236,10 +270,20 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
     ImGui::SetNextItemWidth(-1);
     if (ImGui::Combo("##workload", &app.workload, "Preview / Fast\0Comparison / CPU load\0Custom\0")) app.apply_workload(app.workload);
     ImGui::SetNextItemWidth(-1);
-    if (ImGui::Combo("##quality", &app.quality, "320 x 180\0 640 x 360\0 960 x 540\0 1280 x 720\0")) app.workload = 2;
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::Combo("##volume", &app.volume, "64^3 density grid\0 128^3 density grid\0 256^3 density grid\0")) {
-        app.regenerate(); app.workload = 2;
+    ImGui::TextDisabled("Image size (square, px)"); ImGui::SetNextItemWidth(-1);
+    if (ImGui::SliderInt("##width", &app.width, 160, 3840, "%d px")) {
+        app.width = (app.width/16)*16;
+        if (app.width < 160) app.width = 160;
+        app.workload = 2;
+    }
+    ImGui::TextDisabled("Density grid size (N^3)"); ImGui::SetNextItemWidth(-1);
+    ImGui::SliderInt("##volume", &app.volume_size, 16, 512, "%d^3");
+    if (ImGui::IsItemDeactivatedAfterEdit()) { app.regenerate(); app.workload = 2; }
+    ImGui::Checkbox("Show checkerboard floor", &app.show_floor);
+    ImGui::Checkbox("Solid color background", &app.solid_background);
+    if (app.solid_background) {
+        ImGui::SetNextItemWidth(-1);
+        ImGui::ColorEdit3("##bgcolor", app.background);
     }
     ImGui::TextDisabled("Ray step (world units)"); ImGui::SetNextItemWidth(-1);
     if (ImGui::SliderFloat("##step", &app.settings.step_size, 0.005f, 0.07f, "%.4f")) app.workload = 2;

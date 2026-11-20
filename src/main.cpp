@@ -20,6 +20,8 @@ struct Options {
     int volume_size = 64, warmup = 0, repeats = 1;
     float density = 1, exposure = 1.3f;
     bool ground = true;
+    bool solid = false;
+    float background = 0;
 };
 float number(const std::string& value) {
     std::size_t end;
@@ -32,12 +34,13 @@ void help() {
     fog::cli::print_backend_help(std::cout);
     std::cout << R"(  --scene fog|layered|empty|uniform  Density preset (default fog)
   --camera angled|front         Fixed camera preset (default angled)
-  --width N --height N          Image dimensions (default 640 x 360)
+  --width N --height N          Image dimensions (default 720 x 720)
   --volume-size N               Cubic density grid, 2..512 (default 64)
   --step-size F                 World-space march step (default 0.025)
   --extinction F                Extinction coefficient (default 3)
   --density F                   Density multiplier (default 1)
   --exposure F                  Display transform only (default 1.3)
+  --background G                Solid gray background, 0 is black (default sky)
   --no-ground                   Show the volume against the sky
   --warmup N --repeats N         Untimed warmups and timed renders (default 0, 1)
   --output PATH.ppm|PATH.png    Display RGB image (default outputs/fog.ppm)
@@ -64,6 +67,7 @@ Options parse(int argc, char** argv) {
         else if (key == "--step-size") o.render.step_size = number(value);
         else if (key == "--extinction") o.render.extinction = number(value);
         else if (key == "--density") o.density = number(value);
+        else if (key == "--background") { o.background = number(value); o.solid = true; }
         else if (key == "--exposure") o.exposure = number(value);
         else if (key == "--warmup") o.warmup = fog::cli::integer(value);
         else if (key == "--repeats") o.repeats = fog::cli::integer(value);
@@ -158,6 +162,8 @@ int main(int argc, char** argv) {
         const auto setup_start = Clock::now();
         fog::Scene scene = fog::make_scene(o.volume_size, o.scene, o.density);
         scene.ground = o.ground;
+        scene.solid_background = o.solid;
+        scene.background_color = {o.background, o.background, o.background};
         if (o.camera == "front") scene.camera.origin = {0, 0.15f, 3.4f};
         fog::validate(scene, o.render);
         const double setup_ms = elapsed_ms(setup_start);

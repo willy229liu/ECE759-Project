@@ -26,6 +26,8 @@ struct Scene {
     Vec3 direction_to_light{-0.6f, 0.8f, 0.4f};
     float phase_g = 0.25f;
     bool ground = true;
+    bool solid_background = false; // false keeps the sky gradient
+    Vec3 background_color{0.02f, 0.02f, 0.03f};
     // Viewer-only deformation of the precomputed density field. Zero is the static reference.
     Vec3 density_offset{};
 };
@@ -33,8 +35,8 @@ struct Scene {
 Scene make_scene(int volume_size = 64, const std::string& preset = "fog", float density_scale = 1);
 
 struct RenderSettings {
-    int width = 640;
-    int height = 360;
+    int width = 720;
+    int height = 720;
     float step_size = 0.025f; // world units; the box side length is 2
     float extinction = 3.0f;
 };

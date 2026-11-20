@@ -66,14 +66,14 @@ python3 scripts/run_viewer.py
 
 | Workload | Image | Density grid | Ray step |
 | --- | --- | --- | --- |
-| Comparison (default) | 640 x 360 | 256^3 | 0.0125 |
-| Preview | 320 x 180 | 64^3 | 0.05 |
+| Comparison (default) | 720 x 720 | 256^3 | 0.0125 |
+| Preview | 360 x 360 | 64^3 | 0.05 |
 
 The layered scene contains eight overlapping cloud plumes and three wavy fog bands. Its bounding volume spans `4 x 3.2 x 4` world units, compared with `2 x 2 x 2` for the original scene. The **Fog size** slider can expand it further. The lighting model remains the existing simple directional source.
 
 Select Preview under **Quality**, or launch with `python3 scripts/run_viewer.py --workload preview` for faster interaction. Changing the resolution, density grid, step, scene, or fog size selects Custom settings.
 
-On the local Apple M5 on November 15, 2026, the default animated app measured a median of **4.7 displayed FPS** and **204 ms** of CPU render time after discarding the first two of twelve frames. The timings vary with hardware, view, and settings. The heavier workload increases actual ray-marching work, with no added delay or 10-FPS cap. Future CPU/GPU comparisons must hold the scene, camera, animation state, grid, resolution, and step fixed. See `docs/cpu_workload.md` for measurement details.
+On the local Apple M5 on November 15, 2026, the earlier 640 x 360 default animated app measured a median of **4.7 displayed FPS** and **204 ms** of CPU render time after discarding the first two of twelve frames. The timings vary with hardware, view, and settings. The heavier workload increases actual ray-marching work, with no added delay or 10-FPS cap. Future CPU/GPU comparisons must hold the scene, camera, animation state, grid, resolution, and step fixed. See `docs/cpu_workload.md` for measurement details.
 
 ### Controls
 
@@ -87,7 +87,8 @@ On the local Apple M5 on November 15, 2026, the default animated app measured a 
 | Orbit camera / Animate fog | Toggle camera motion and density deformation independently |
 | Scene, extinction, light, exposure | Change the scene and appearance live |
 | Fog size | Expand or shrink the fog bounds while keeping the bottom fixed |
-| Quality controls | Switch Comparison/Preview, or change resolution, grid size, and ray step |
+| Quality controls | Switch Comparison/Preview, or change the square image size (160-3840 px), density grid size (16-512), and ray step |
+| Floor and background | The checkerboard floor is off by default. Pick a solid background color (dark by default) or return to the sky gradient |
 | Save PNG | Save the rendered image under `Pictures/FogLab` in the user directory |
 | Esc | Close the app |
 
@@ -104,7 +105,7 @@ cuda   ──┘                                  │
 
 `src/opengl_presenter.cpp` owns the OpenGL texture and common display transform. `include/fog/frame_meter.hpp` measures rolling frame periods. Neither component selects a rendering backend. `src/viewer.cpp` calls the chosen `Renderer` through the common API and composes the shared UI.
 
-**FPS** uses a rolling average of start-to-start frame periods, including rendering, conversion, upload, UI work, presentation, and pacing. **Frame** is the corresponding average frame period. **Render** shows backend work, with separate CUDA event timing when supplied. Switching backends resets the rolling FPS window, and frame captures identify the backend that produced each image.
+The top-right corner of the image shows FPS, the voxel count (N^3), and the pixel count. There are no mesh vertices in this renderer. **FPS** uses a rolling average of start-to-start frame periods, including rendering, conversion, upload, UI work, presentation, and pacing. **Frame** is the corresponding average frame period. **Render** shows backend work, with separate CUDA event timing when supplied. Switching backends resets the rolling FPS window, and frame captures identify the backend that produced each image.
 
 The serial CPU is ready. The OpenMP and CUDA extension files are wired into optional builds with the same display, FPS, and headless paths. Use `--list-backends` to see build and runtime availability. See the [team handoff](docs/team_handoff.md) for optional build flags and ownership.
 
@@ -133,11 +134,11 @@ Open `outputs/fog.png` to see the result. The default scene contains a bounded f
 
 ```sh
 # Small preview
-./build/fog_render --width 320 --height 180 --volume-size 64 \
+./build/fog_render --width 360 --height 360 --volume-size 64 \
   --step-size 0.04 --output outputs/preview.ppm
 
 # CPU reference with the proposal's 256^3 volume
-./build/fog_render --backend cpu --width 640 --height 360 \
+./build/fog_render --backend cpu --width 720 --height 720 \
   --volume-size 256 --step-size 0.025 \
   --output outputs/reference.ppm --linear-output outputs/reference.pfm \
   --metrics outputs/reference.json
@@ -156,13 +157,13 @@ The default build enables the serial renderer. An unavailable backend request fa
 
 ### Run on Euler
 
-From the repository root on Euler, check `c++ --version` and `make --version`. Load a compiler module that supports C++17 if needed. Submit the existing one-CPU job through Slurm and add any account or partition flags required by your allocation.
+From the repository root on Euler, check `c++ --version` and `make --version`. Load a compiler module that supports C++17 if needed. The job scripts already set `--partition=instruction` and try `module load gcc`. Change the partition if your allocation differs. Euler has no display, so it uses the headless `fog_render`, not the viewer. The job renders a square 720 x 720 image of the layered cloud with no floor and a dark solid background, and writes a PNG.
 
 ```sh
 sbatch slurm/cpu_reference.sbatch
 ```
 
-The job uses a build directory keyed by Slurm job ID and writes the image, linear RGB reference, and timing JSON under `outputs/`. See the [team handoff](docs/team_handoff.md#integration-and-benchmarking-owner) for the shared benchmark job and options. The templates still need an Euler run.
+The job uses a build directory keyed by Slurm job ID and writes the PNG image, linear RGB reference, and timing JSON under `outputs/`. See the [team handoff](docs/team_handoff.md#integration-and-benchmarking-owner) for the shared benchmark job and options. The templates still need an Euler run.
 
 ## Call the API
 
@@ -171,8 +172,8 @@ The job uses a build directory keyed by Slurm job ID and writes the image, linea
 
 fog::Scene scene{fog::make_volume(64)};
 fog::RenderSettings settings;
-settings.width = 640;
-settings.height = 360;
+settings.width = 720;
+settings.height = 720;
 settings.step_size = 0.025f;
 
 auto renderer = fog::make_renderer("cpu");

@@ -31,7 +31,7 @@ The user-facing entry point on all platforms is `scripts/run_viewer.py`. It prov
 
 The interactive app defaults to automatic camera orbit and smoothly deformed density sampling. The deformation is a displacement multiplied by `64*u.x*(1-u.x)*u.y*(1-u.y)*u.z*(1-u.z)`, so it vanishes at all box faces. The density grid remains precomputed. Zero displacement preserves the static CPU reference. This is an optional animation for the app, not a fluid simulation or a setting to mix into fixed-workload performance comparisons. The viewer exposes light intensity; its default light differs from the headless preset for visibility.
 
-Normal startup now uses the larger `layered` scene and Comparison workload: `640 x 360`, `256^3`, and step `0.0125`. Eight plumes and three fog bands occupy a `4 x 3.2 x 4` world-space box. Preview remains available for faster interaction. The original static scene and CLI defaults remain available. See `cpu_workload.md` for the local pilot and timing boundaries. Viewer frame statistics now retain both actual frame periods/FPS and the settings used for each rendered frame.
+Normal startup now uses the larger `layered` scene and Comparison workload: `720 x 720` (square), `256^3`, and step `0.0125`. Eight plumes and three fog bands occupy a `4 x 3.2 x 4` world-space box. Preview remains available for faster interaction. The original static scene and CLI defaults remain available. See `cpu_workload.md` for the local pilot and timing boundaries. Viewer frame statistics now retain both actual frame periods/FPS and the settings used for each rendered frame.
 
 ## Numerical conventions
 

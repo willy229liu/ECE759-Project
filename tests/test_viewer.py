@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix="fog-viewer-") as directory:
             assert frame["frame_work_ms"] >= frame["render_call_ms"] >= frame["render_ms"] > 0
             assert frame["scene"] == "layered" and frame["fog_size"] == 1
             assert (frame["width"], frame["height"], frame["volume_size"]) == (
-                (320,180,64) if name == "preview" else (640,360,256))
+                (360,360,64) if name == "preview" else (720,720,256))
             assert abs(frame["step_size"]-(0.05 if name == "preview" else 0.0125)) < 1e-7
         for previous, current in zip(data["frames"], data["frames"][1:]):
             assert current["frame_period_ms"] >= previous["frame_work_ms"]-0.05

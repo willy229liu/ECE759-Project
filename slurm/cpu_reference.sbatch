@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=fog-cpu
+#SBATCH --partition=instruction
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
@@ -10,8 +11,11 @@
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:?Submit this script from the project root}"
 
-# Load your site's C++ compiler module before submission if it is not on PATH.
-# Add the account/partition flags required by your Euler allocation when submitting.
+# Try to load a newer compiler on Euler. If the module name does not exist, keep going.
+if command -v module >/dev/null 2>&1; then
+  module load gcc 2>/dev/null || echo "no gcc module, using system compiler"
+fi
+mkdir -p outputs
 build="build-slurm/${SLURM_JOB_ID}/cpu"
 compiler="${CXX:-c++}"
 make BUILD="$build" CXX="$compiler"
@@ -20,8 +24,9 @@ uname -a
 if command -v lscpu >/dev/null 2>&1; then lscpu; fi
 
 srun --cpu-bind=cores "$build/fog_render" \
-  --backend cpu --width 640 --height 360 --volume-size 256 --step-size 0.025 \
+  --backend cpu --scene layered --camera angled --no-ground --background 0.02 \
+  --width 720 --height 720 --volume-size 256 --step-size 0.0125 \
   --warmup 1 --repeats 5 \
-  --output "outputs/cpu-${SLURM_JOB_ID}.ppm" \
+  --output "outputs/cpu-${SLURM_JOB_ID}.png" \
   --linear-output "outputs/cpu-${SLURM_JOB_ID}.pfm" \
   --metrics "outputs/cpu-${SLURM_JOB_ID}.json"

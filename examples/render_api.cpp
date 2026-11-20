@@ -5,8 +5,8 @@ int main() {
     // This is the complete public API needed by a future viewer or application.
     fog::Scene scene{fog::make_volume(64)};
     fog::RenderSettings settings;
-    settings.width = 320;
-    settings.height = 180;
+    settings.width = 360;
+    settings.height = 360;
     auto renderer = fog::make_renderer("cpu");
     fog::Image image;
     const auto stats = renderer->render(scene, settings, image);

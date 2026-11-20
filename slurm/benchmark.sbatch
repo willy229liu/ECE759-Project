@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=fog-bench
+#SBATCH --partition=instruction
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
@@ -42,6 +43,7 @@ if [[ -f "$build/compile_commands.json" ]]; then
   cp "$build/compile_commands.json" "$output-compile.json"
 fi
 srun --cpu-bind=cores "$build/fog_render" \
-  --scene layered --camera angled --width 640 --height 360 --volume-size 256 --step-size 0.0125 \
+  --scene layered --camera angled --no-ground --background 0.02 \
+  --width 720 --height 720 --volume-size 256 --step-size 0.0125 \
   --warmup 3 --repeats 30 "$@" --backend "$backend" \
   --output "$output.ppm" --linear-output "$output.pfm" --metrics "$output.json"

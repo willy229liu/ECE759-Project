@@ -6,7 +6,7 @@ The interactive CPU renderer should take over 100 ms of actual rendering work pe
 
 The new `layered` preset contains eight cloud plumes and three wavy fog bands in a precomputed density grid. Its bounds run from `(-2,-1,-2)` to `(2,2.2,2)`, a `4 x 3.2 x 4` box. The original `fog` preset and its `2 x 2 x 2` box remain available. There are no new lighting effects or rendering worker threads.
 
-Default Comparison settings are `640 x 360`, a `256^3` density grid, and a `0.0125` world-space march step. Preview uses `320 x 180`, `64^3`, and `0.05`. The Fog size control scales the bounds about the fixed lower face. Finer steps and longer paths through a larger box increase the number of density samples and integration updates. The density itself remains precomputed and reused across frames.
+Default Comparison settings are `720 x 720`, a `256^3` density grid, and a `0.0125` world-space march step. Preview uses `360 x 360`, `64^3`, and `0.05`. The Fog size control scales the bounds about the fixed lower face. Finer steps and longer paths through a larger box increase the number of density samples and integration updates. The density itself remains precomputed and reused across frames.
 
 Compiler optimization and the CPU integration loop are retained. There is no artificial delay or low frame-rate cap. The existing presentation synchronization still applies to display FPS.
 
@@ -14,7 +14,7 @@ Compiler optimization and the CPU integration loop are retained. There is no art
 
 Machine: Apple M5, arm64. Release build using the command-line Apple Clang compiler. These exploratory measurements use the earlier `fog-v1` lighting model on the local development machine.
 
-| Measurement | Settings | Observed result |
+| Measurement (taken at the earlier 640 x 360 size, before the square 720 x 720 default) | Settings | Observed result |
 | --- | --- | --- |
 | Original static fog, render loop only | 640 x 360, 64^3, step 0.025 | 23.54 ms median; 42.5 render-equivalent FPS |
 | Larger layered static fog, render loop only | 640 x 360, 256^3, step 0.0125 | 159.35 ms median; IQR 5.91 ms; 6.28 render-equivalent FPS |
@@ -45,7 +45,7 @@ For a static headless measurement, build the headless target and run:
 
 ```sh
 make
-./build/fog_render --scene layered --width 640 --height 360 \
+./build/fog_render --scene layered --width 720 --height 720 \
   --volume-size 256 --step-size 0.0125 --warmup 2 --repeats 7 \
   --output outputs/layered-static.png --metrics outputs/layered-static.json
 ```
