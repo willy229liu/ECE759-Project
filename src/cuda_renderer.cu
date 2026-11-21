@@ -15,7 +15,17 @@ __global__ void render_global_pixels(PreparedFrame frame, VolumeView volume, Vec
 }
 
 std::string cuda_unavailable_reason() {
-    return "CUDA rendering is not implemented yet";
+    int device_count = 0;
+    cudaError_t error = cudaGetDeviceCount(&device_count);
+
+    if (error != cudaSuccess) {
+        return cudaGetErrorString(error);
+    }
+
+    if (device_count == 0) {
+        return "No Cuda-Capable devices found";
+    }
+    return {};
 }
 
 std::unique_ptr<Renderer> make_cuda_renderer(const BackendOptions&) {
