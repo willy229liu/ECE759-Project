@@ -105,19 +105,16 @@ public:
         : options_(options) {}
 
     ~CudaRenderer() override {
-        // Destroy the texture before freeing its underlying array.
         if (density_texture_) {
             cudaDestroyTextureObject(density_texture_);
             density_texture_ = 0;
         }
 
-        // Free texture storage.
         if (density_array_) {
             cudaFreeArray(density_array_);
             density_array_ = nullptr;
         }
 
-        // Free global-memory buffers.
         if (device_density_) {
             cudaFree(device_density_);
             device_density_ = nullptr;
@@ -140,14 +137,12 @@ public:
     ) override {
         PreparedFrame frame = prepare_frame(scene, settings, image);
 
-        // density buffer size.
         const std::size_t n =
             static_cast<std::size_t>(scene.volume.size());
 
         const std::size_t density_bytes =
             n * n * n * sizeof(float);
 
-        // output buffer size.
         const std::size_t width =
             static_cast<std::size_t>(settings.width);
 
@@ -168,7 +163,6 @@ public:
 
         VolumeView host_volume = scene.volume.view();
 
-        // Initialize texture resources before measuring upload time.
         if (use_texture) {
             ensure_texture_array(host_volume.size);
             ensure_texture_object();
@@ -191,33 +185,19 @@ public:
             copy_params.extent = make_cudaExtent(n, n, n);
             copy_params.kind = cudaMemcpyHostToDevice;
 
-            check_cuda(
-                    cudaMemcpy3D(&copy_params),
-                    "cudaMemcpy3D density"
-                    );
+            check_cuda(cudaMemcpy3D(&copy_params), "cudaMemcpy3D density");
         } else {
             check_cuda(
-                    cudaMemcpy(
-                        device_density_,
-                        host_volume.data,
-                        density_bytes,
-                        cudaMemcpyHostToDevice
-                        ),
+                    cudaMemcpy(device_density_, host_volume.data, density_bytes, cudaMemcpyHostToDevice),
                     "cudaMemcpy density"
                     );
         }
 
         const auto upload_end = std::chrono::steady_clock::now();
 
-        const double upload_ms =
-            std::chrono::duration<double, std::milli>(
-                    upload_end - upload_start
-                    ).count();
+        const double upload_ms = std::chrono::duration<double, std::milli>(upload_end - upload_start).count();
 
-        VolumeView device_volume{
-            device_density_,
-                host_volume.size
-        };
+        VolumeView device_volume{device_density_, host_volume.size};
 
         dim3 block(options_.block_x, options_.block_y);
 
@@ -226,17 +206,14 @@ public:
                 (settings.height + options_.block_y - 1) / options_.block_y
                 );
 
-        // Create timing events.
         CudaEvent kernel_start("create kernel start event");
         CudaEvent kernel_stop("create kernel stop event");
 
-        // Record the beginning of kernel execution.
         check_cuda(
                 cudaEventRecord(kernel_start.get()),
                 "record kernel start"
                 );
 
-        // Launch the kernel.
         if (options_.density_access == DensityAccess::texture) {
             TextureVolumeView texture_volume{
                 density_texture_,
@@ -263,13 +240,11 @@ public:
                 : "launch render_global_pixels"
                 );
 
-        // Record the end of kernel execution.
         check_cuda(
                 cudaEventRecord(kernel_stop.get()),
                 "record kernel stop"
                 );
 
-        // Wait until the kernel has finished.
         check_cuda(
                 cudaEventSynchronize(kernel_stop.get()),
                 use_texture
@@ -277,7 +252,6 @@ public:
                 : "synchronize render_global_pixels"
                 );
 
-        // Retrieve elapsed kernel time in milliseconds.
         float kernel_ms = 0.0f;
 
         check_cuda(
@@ -368,7 +342,6 @@ private:
             return;
         }
 
-        // Destroy the texture before freeing its underlying array.
         if (density_texture_) {
             check_cuda(
                     cudaDestroyTextureObject(density_texture_),
@@ -378,7 +351,6 @@ private:
             density_texture_ = 0;
         }
 
-        // Release the previous array if its dimensions changed.
         if (density_array_) {
             check_cuda(
                     cudaFreeArray(density_array_),
@@ -388,11 +360,8 @@ private:
             density_array_ = nullptr;
         }
 
-        // Each voxel contains one float.
-        cudaChannelFormatDesc channel_desc =
-            cudaCreateChannelDesc<float>();
+        cudaChannelFormatDesc channel_desc = cudaCreateChannelDesc<float>();
 
-        // Create a cubic CUDA array.
         cudaExtent extent = make_cudaExtent(size, size, size);
 
         check_cuda(
@@ -414,26 +383,20 @@ private:
             return;
         }
 
-        // Tell CUDA that the texture uses our 3D array.
         cudaResourceDesc resource_desc{};
         resource_desc.resType = cudaResourceTypeArray;
         resource_desc.res.array.array = density_array_;
 
-        // Configure how the texture reads density values.
         cudaTextureDesc texture_desc{};
 
-        // Clamp coordinates at the volume boundaries.
         texture_desc.addressMode[0] = cudaAddressModeClamp;
         texture_desc.addressMode[1] = cudaAddressModeClamp;
         texture_desc.addressMode[2] = cudaAddressModeClamp;
 
-        // Fetch individual voxels, not interpolated values.
         texture_desc.filterMode = cudaFilterModePoint;
 
-        // Return the stored float values.
         texture_desc.readMode = cudaReadModeElementType;
 
-        // Use unnormalized coordinates.
         texture_desc.normalizedCoords = 0;
 
         check_cuda(
