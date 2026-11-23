@@ -49,6 +49,8 @@ def main():
                  "-DCMAKE_BUILD_TYPE=Release", "-DFOG_BUILD_VIEWER=ON",
                  "-DFOG_ENABLE_OPENMP=" + ("ON" if flags.build_openmp else "OFF"),
                  "-DFOG_ENABLE_CUDA=" + ("ON" if flags.build_cuda else "OFF")]
+    if flags.build_cuda:
+        configure += ["-DCMAKE_CUDA_ARCHITECTURES=native"]
     if not (build / "CMakeCache.txt").exists() and not WINDOWS:
         ninja = shutil.which("ninja") or str(TOOLS / "ninja")
         if pathlib.Path(ninja).is_file():
