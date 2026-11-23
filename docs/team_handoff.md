@@ -56,6 +56,8 @@ The odd image dimensions also exercise partial CUDA blocks. Regenerate any older
 python3 scripts/compare_pfm.py outputs/ref.pfm outputs/omp.pfm --max-rmse 0 --max-abs 0
 ```
 
+Status, November 23, 2026: implemented and validated locally. The loop uses `schedule(dynamic, 1)` instead of a static schedule because row cost varies widely; the image still matches serial exactly at every team size. [openmp.md](openmp.md) has the correctness summary, the local scaling pilot, and the Euler scaling job `slurm/openmp_scaling.sbatch`.
+
 ## CUDA owner
 
 1. Implement `make_cuda_renderer(options)` in [src/cuda_renderer.cu](../src/cuda_renderer.cu). Return the name `cuda`. Have `cuda_unavailable_reason()` check runtime/device availability and return a short explanation or an empty string. In the factory check block dimensions against the selected device's limits. Preserve the requested density-access mode in `BackendOptions`.

@@ -102,6 +102,42 @@ int main() {
         check(span.x*span.y*span.z > 8, "layered fog has a larger world-space extent");
         cpu->render(layered, settings, b);
         for (const auto pixel : b.pixels) check(fog::finite(pixel), "expanded layered fog remains finite");
+
+        // When built, OpenMP must reproduce the serial image exactly for any team size, including
+        // more threads than rows, and with the viewer's density deformation.
+        for (const auto& backend : fog::renderer_backends()) {
+            if (std::string(backend.name) != "openmp" || !backend.unavailable_reason.empty()) continue;
+            for (const fog::Scene* frame_scene : {&layered, &scene}) {
+                cpu->render(*frame_scene, settings, a);
+                for (int threads : {1, 2, 3, 4, 16}) {
+                    fog::BackendOptions options;
+                    options.threads = threads;
+                    auto openmp = fog::make_renderer("openmp", options);
+                    // NaN marks any pixel the parallel loop fails to write.
+                    const float nan = std::numeric_limits<float>::quiet_NaN();
+                    b.pixels.assign(a.pixels.size(), fog::Vec3{nan, nan, nan});
+                    const auto openmp_stats = openmp->render(*frame_scene, settings, b);
+                    check(std::string(openmp->name()) == "openmp", "OpenMP backend name");
+                    check(openmp_stats.cpu_threads == threads && openmp_stats.render_ms > 0,
+                          "OpenMP reports its actual team size and timing");
+                    check(b.width == a.width && b.height == a.height && b.pixels.size() == a.pixels.size(),
+                          "OpenMP image dimensions");
+                    for (std::size_t i = 0; i < a.pixels.size(); ++i)
+                        near(b.pixels[i], a.pixels[i], 0, "OpenMP matches the serial image exactly");
+                }
+            }
+            check(fog::make_renderer("openmp")->render(layered, settings, b).cpu_threads >= 1,
+                  "OpenMP runtime default team size");
+            rejects([] {
+                fog::BackendOptions negative;
+                negative.threads = -1;
+                fog::make_renderer("openmp", negative);
+            }, "reject negative OpenMP threads");
+            auto invalid = settings;
+            invalid.step_size = std::numeric_limits<float>::quiet_NaN();
+            rejects([&] { fog::make_renderer("openmp")->render(layered, invalid, b); },
+                    "OpenMP validates settings before the parallel region");
+        }
         fog::FrameMeter meter;
         for (int i = 0; i < 25; ++i) meter.record(0.02);
         near(static_cast<float>(meter.fps()), 50, 1e-4f, "FPS uses total frame periods");

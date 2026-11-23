@@ -125,6 +125,16 @@ with tempfile.TemporaryDirectory(prefix="fog-tests-") as directory:
         line = next(line for line in listing.splitlines() if line.startswith(name + ":"))
         if "[unavailable:" in line:
             assert "unavailable" in run("--backend", name, success=False).stderr
+    if "openmp: OpenMP CPU renderer [available]" in listing:
+        run(*base, "--backend", "openmp", "--threads", 3, "--warmup", 1, "--repeats", 2, "--metrics", metrics)
+        assert pfm.read_bytes() == original_pfm
+        data = json.loads(metrics.read_text())
+        assert data["backend"] == "openmp" and data["cpu_threads"] == 3 and data["requested_threads"] == 3
+        assert all(s["cpu_threads"] == 3 and s["call_wall_ms"] >= s["render_ms"] > 0 for s in data["samples"])
+        run(*base, "--backend", "openmp", "--metrics", metrics)
+        data = json.loads(metrics.read_text())
+        assert data["requested_threads"] == 0 and data["cpu_threads"] >= 1
+        assert pfm.read_bytes() == original_pfm
     assert "Usage:" in run("--help").stdout
     for bad in (["--backend", "unknown"], ["--threads", 0], ["--density-access", "invalid"],
                 ["--backend", "cuda", "--block-x", 1024, "--block-y", 2], ["--width", -1], ["--width", "32bad"],

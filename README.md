@@ -108,7 +108,7 @@ cuda   ──┘                                  │
 
 The top-right corner of the image shows FPS, the voxel count (N^3), and the pixel count. There are no mesh vertices in this renderer. **FPS** uses a rolling average of start-to-start frame periods, including rendering, conversion, upload, UI work, presentation, and pacing. **Frame** is the corresponding average frame period. **Render** shows backend work, with separate CUDA event timing when supplied. Switching backends resets the rolling FPS window, and frame captures identify the backend that produced each image.
 
-The serial CPU is ready. The OpenMP and CUDA extension files are wired into optional builds with the same display, FPS, and headless paths. Use `--list-backends` to see build and runtime availability. See the [team handoff](docs/team_handoff.md) for optional build flags and ownership.
+The serial CPU and OpenMP backends are ready; [docs/openmp.md](docs/openmp.md) has the OpenMP correctness checks and thread scaling. The CUDA extension file is wired into an optional build with the same display, FPS, and headless paths. Use `--list-backends` to see build and runtime availability. See the [team handoff](docs/team_handoff.md) for optional build flags and ownership.
 
 For app smoke checks with a desktop display:
 
@@ -247,7 +247,9 @@ sbatch slurm/validate.sbatch
 sbatch slurm/validate.sbatch --full   # adds the 720 x 720, 256^3 case
 ```
 
-Limits: OpenMP must match exactly (RMSE 0, max abs 0). The CUDA limits start at RMSE 1e-4 and max abs 1e-3 on linear RGB. Set them after the first CUDA pilot with `--cuda-rmse` and `--cuda-abs`, then keep them fixed. Both backends are still empty, so until they are implemented the local run only checks serial and the Euler job fails on purpose.
+Limits: OpenMP must match exactly (RMSE 0, max abs 0). The CUDA limits start at RMSE 1e-4 and max abs 1e-3 on linear RGB. Set them after the first CUDA pilot with `--cuda-rmse` and `--cuda-abs`, then keep them fixed. OpenMP meets its limit at every tested thread count. To include it locally, build with `-DFOG_ENABLE_OPENMP=ON` and pass that executable with `--exe`. CUDA is still in progress, so the Euler job fails on purpose until it is built.
+
+For OpenMP thread scaling, `scripts/thread_scaling.py` times the serial baseline and each thread count with one build and checks every image against serial. `sbatch slurm/openmp_scaling.sbatch` runs the sweep on Euler in one allocation. See [docs/openmp.md](docs/openmp.md).
 
 Headless CMake build, also useful on compute nodes without a display:
 
@@ -270,6 +272,7 @@ tests/             Analytical and end-to-end checks
 scripts/           Viewer launcher, PFM comparison, and PNG conversion
 slurm/             CPU reference and general benchmark templates
 docs/design.md     Numerical conventions and backend contract
+docs/openmp.md     OpenMP correctness and thread scaling
 ```
 
-OpenMP and CUDA execution, the formal sweeps, Nsight profiling, and final plots are team implementation tasks.
+CUDA execution, the formal Euler sweeps, Nsight profiling, and final plots are team implementation tasks.

@@ -21,7 +21,7 @@ flowchart LR
 
 `Scene` owns the density grid. `VolumeView` is a lightweight pointer and grid-size descriptor. `RenderSettings` contains the image dimensions, step size, and extinction coefficient. The renderer fills a caller-owned `Image`; the interface does not depend on a window or graphics API.
 
-The current CPU implementation uses an ordinary nested loop. It creates no rendering worker threads. The scheduler may migrate that single thread between CPU cores. On Slurm, the template requests one CPU and uses core binding.
+The serial CPU implementation uses an ordinary nested loop. It creates no rendering worker threads. The scheduler may migrate that single thread between CPU cores. On Slurm, the template requests one CPU and uses core binding. The OpenMP backend runs the same per-pixel code in one parallel region per frame and hands rows to threads dynamically; see [openmp.md](openmp.md).
 
 `OpenGLPresenter` accepts an `Image`, applies the shared display transform, and updates a 2D texture. It has no CPU- or GPU-specific rendering branch. The UI samples `FrameMeter` for FPS and frame milliseconds, while showing `RenderStats::render_ms` separately. `FrameMeter` averages actual start-to-start frame periods over an approximately half-second rolling window, including rendering, upload, UI, swap/presentation, event processing, and pacing. The backend selector keeps the same presenter and resets the meter on a successful switch. Frame captures include the actual backend per frame.
 
@@ -76,7 +76,7 @@ The serial backend gives the reference loop, and OpenMP and CUDA have independen
 
 The Make build, CMake/Ninja desktop build, numerical tests, CLI tests, API example, PNG export, and a `256^3`-volume smoke render were checked locally on Apple Silicon. The native OpenGL app was launched and inspected with a functioning FPS panel and pause/resume controls. Animated frames produced different pixel hashes; paused frames matched exactly. CMake uses a Release build with the command-line Apple Clang compiler. The separate Make path defaults to `-O3 -std=c++17 -Wall -Wextra -Wpedantic`.
 
-Euler single-CPU compilation, numerical tests, image export, and repeated timing were verified on November 20, 2026 in Slurm job 124975. A same-allocation resolution pilot in job 124977 produced 1.698 seconds per 720 x 720 frame and 6.766 seconds per 1440 x 1440 frame on an AMD EPYC 9254 with GCC 14.3.1. These headless times and local Apple M5 viewer FPS describe different hardware and camera configurations. Windows/MSVC execution and the OpenMP and CUDA implementations remain validation tasks.
+Euler single-CPU compilation, numerical tests, image export, and repeated timing were verified on November 20, 2026 in Slurm job 124975. A same-allocation resolution pilot in job 124977 produced 1.698 seconds per 720 x 720 frame and 6.766 seconds per 1440 x 1440 frame on an AMD EPYC 9254 with GCC 14.3.1. These headless times and local Apple M5 viewer FPS describe different hardware and camera configurations. The OpenMP backend and the headless Windows/MSVC build passed the numerical, CLI, and backend validation checks locally on November 23, 2026 ([openmp.md](openmp.md)). Windows desktop execution, Euler OpenMP scaling, and the CUDA implementation remain validation tasks.
 
 Reference documentation for later work:
 
