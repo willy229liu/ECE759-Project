@@ -17,14 +17,15 @@ cd "${SLURM_SUBMIT_DIR:?Submit this script from the project root}"
 
 if command -v module >/dev/null 2>&1; then
   module load gcc 2>/dev/null || echo "no gcc module, using system compiler"
-  # Load your CUDA module here if nvcc is not on PATH, for example: module load nvidia/cuda
+  module load nvidia/cuda
 fi
 
 build="build-slurm/${SLURM_JOB_ID}/validate"
 cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DFOG_BUILD_VIEWER=OFF \
-  -DFOG_ENABLE_OPENMP=ON -DFOG_ENABLE_CUDA=ON
+  -DFOG_ENABLE_OPENMP=ON -DFOG_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native
 cmake --build "$build" --target fog_render --parallel
 nvidia-smi
+nvcc --version
 "$build/fog_render" --list-backends
 
 # --require makes a missing OpenMP or CUDA backend a failure instead of a skip.

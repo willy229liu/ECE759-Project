@@ -23,9 +23,15 @@ case "$backend" in
 esac
 
 build="build-slurm/${SLURM_JOB_ID}/$backend"
+# Compile CUDA for the GPU of this node.
+cuda_arch=()
+if [[ "$cuda" == ON ]]; then
+  cuda_arch=(-DCMAKE_CUDA_ARCHITECTURES=native)
+  module load nvidia/cuda
+fi
 output="outputs/bench-${SLURM_JOB_ID}-$backend"
 cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DFOG_BUILD_VIEWER=OFF \
-  -DFOG_ENABLE_OPENMP="$openmp" -DFOG_ENABLE_CUDA="$cuda" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+  -DFOG_ENABLE_OPENMP="$openmp" -DFOG_ENABLE_CUDA="$cuda" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "${cuda_arch[@]}"
 cmake --build "$build" --target fog_render
 uname -a
 if command -v lscpu >/dev/null 2>&1; then lscpu; fi
