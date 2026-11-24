@@ -108,7 +108,8 @@ std::string json_string(const std::string& text) {
 }
 void write_metrics(const Options& o, const std::string& backend,
                    const std::vector<fog::RenderStats>& samples, const std::vector<double>& times,
-                   const std::vector<double>& wall, double setup, double init) {
+                   const std::vector<double>& wall, const std::vector<double>& wall_no_upload,
+                   double setup, double init) {
     if (o.metrics.empty()) return;
     const auto parent = std::filesystem::path(o.metrics).parent_path();
     if (!parent.empty()) std::filesystem::create_directories(parent);
@@ -134,6 +135,7 @@ void write_metrics(const Options& o, const std::string& backend,
         << "  \"backend_init_ms\": " << init << ",\n"
         << "  \"call_wall_median_ms\": " << quantile(wall, 0.5) << ",\n"
         << "  \"call_wall_iqr_ms\": " << quantile(wall, 0.75)-quantile(wall, 0.25) << ",\n"
+        << "  \"call_wall_no_upload_median_ms\": " << quantile(wall_no_upload, 0.5) << ",\n"
         << "  \"scene_setup_ms\": " << setup << ",\n  \"render_median_ms\": " << quantile(times, 0.5) << ",\n"
         << "  \"render_iqr_ms\": " << quantile(times, 0.75)-quantile(times, 0.25) << ",\n"
         << "  \"output\": " << json_string(o.output) << ",\n  \"linear_output\": " << json_string(o.linear_output) << ",\n"
@@ -141,7 +143,7 @@ void write_metrics(const Options& o, const std::string& backend,
     for (std::size_t i = 0; i < samples.size(); ++i) {
         const auto& stats = samples[i];
         out << "    {\"render_ms\": " << stats.render_ms << ", \"call_wall_ms\": " << wall[i]
-            << ", \"cpu_threads\": " << stats.cpu_threads;
+            << ", \"call_wall_no_upload_ms\": " << wall_no_upload[i] << ", \"cpu_threads\": " << stats.cpu_threads;
         fog::cli::write_device_timings(out, stats);
         out << '}' << (i+1 == samples.size() ? "\n" : ",\n");
     }
@@ -170,18 +172,25 @@ int main(int argc, char** argv) {
         fog::Image image;
         for (int i = 0; i < o.warmup; ++i) renderer->render(scene, o.render, image);
         std::vector<fog::RenderStats> samples;
-        std::vector<double> times, wall;
+        std::vector<double> times, wall, wall_no_upload;
         for (int i = 0; i < o.repeats; ++i) {
             const auto start = Clock::now();
             const auto stats = renderer->render(scene, o.render, image);
-            wall.push_back(elapsed_ms(start));
+            const double call_ms = elapsed_ms(start);
+            wall.push_back(call_ms);
+            // Same call time without the density upload (CUDA only; CPU backends have no upload).
+            double no_upload_ms = call_ms;
+            if (stats.upload_ms) {
+                no_upload_ms = call_ms - *stats.upload_ms;
+            }
+            wall_no_upload.push_back(no_upload_ms);
             times.push_back(stats.render_ms);
             samples.push_back(stats);
         }
         if (std::filesystem::path(o.output).extension() == ".png") fog::write_png(image, o.output, o.exposure);
         else fog::write_ppm(image, o.output, o.exposure);
         if (!o.linear_output.empty()) fog::write_pfm(image, o.linear_output);
-        write_metrics(o, renderer->name(), samples, times, wall, setup_ms, init_ms);
+        write_metrics(o, renderer->name(), samples, times, wall, wall_no_upload, setup_ms, init_ms);
         const double median = quantile(times, 0.5);
         std::cout << std::fixed << std::setprecision(3)
                   << "Backend: " << renderer->name();
@@ -192,7 +201,8 @@ int main(int argc, char** argv) {
                   << std::fixed << std::setprecision(3)
                   << "\nScene setup: " << setup_ms << " ms\nRender median: " << median
                   << " ms | IQR: " << quantile(times, 0.75)-quantile(times, 0.25)
-                  << " ms | Wall median: " << quantile(wall, 0.5) << " ms | Renders: " << o.repeats << "\nImage written: " << o.output << "\n";
+                  << " ms | Wall median: " << quantile(wall, 0.5)
+                  << " ms | Wall without upload: " << quantile(wall_no_upload, 0.5) << " ms | Renders: " << o.repeats << "\nImage written: " << o.output << "\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << "\nUse --help for usage.\n";
