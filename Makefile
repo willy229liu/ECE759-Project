@@ -1,6 +1,6 @@
 CXX ?= c++
 CPPFLAGS += -Iinclude
-CXXFLAGS ?= -O3 -std=c++17 -Wall -Wextra -Wpedantic
+CXXFLAGS ?= -O3 -std=c++17 -Wall -Wextra -Wpedantic -ffp-contract=off
 BUILD ?= build
 CORE := $(BUILD)/volume.o $(BUILD)/render_scene.o $(BUILD)/render_backends.o $(BUILD)/cpu_renderer.o $(BUILD)/image.o
 

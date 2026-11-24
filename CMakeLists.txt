@@ -4,6 +4,13 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Do not let the compiler merge a*b+c into one FMA instruction. Where FMA is on by default
+# (for example GCC on Euler, which targets x86-64-v3), the merge depends on inlining, so the
+# serial and OpenMP images could differ in the last bits. With this flag they match exactly.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-ffp-contract=off>")
+endif()
+
 add_library(fog_core src/volume.cpp src/render_scene.cpp src/render_backends.cpp
                      src/cpu_renderer.cpp src/image.cpp)
 option(FOG_ENABLE_OPENMP "Build the optional OpenMP backend hook" OFF)
