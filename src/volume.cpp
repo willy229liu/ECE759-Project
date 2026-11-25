@@ -1,7 +1,17 @@
 #include "fog/volume.hpp"
 #include <stdexcept>
+#include <atomic>
+#include <cstdint>
 
 namespace fog {
+
+namespace {
+std::atomic<uint64_t> next_volume_generation{1};
+}
+
+void DensityVolume::mark_modified() {
+    generation_ = next_volume_generation.fetch_add(1, std::memory_order_relaxed);
+}
 
 DensityVolume::DensityVolume(int size, float initial_density) : size_(size) {
     if (size < 2 || size > 512) throw std::invalid_argument("Volume size must be in [2, 512].");
@@ -16,7 +26,10 @@ DensityVolume make_volume(int size, const std::string& preset, float scale) {
     if (preset != "fog" && preset != "layered" && preset != "empty" && preset != "uniform")
         throw std::invalid_argument("Scene must be fog, layered, empty, or uniform.");
     DensityVolume volume(size, preset == "uniform" ? 0.35f * scale : 0.0f);
-    if (preset != "fog" && preset != "layered") return volume;
+    if (preset != "fog" && preset != "layered") {
+        volume.mark_modified();
+        return volume;
+    }
     const bool rich = preset == "layered";
     const Vec3 centers[] = {{-0.42f,-0.45f,0.12f}, {0.3f,-0.25f,-0.1f},
                             {-0.05f,0.25f,0.0f}, {0.4f,0.38f,0.3f}};
@@ -53,6 +66,7 @@ DensityVolume make_volume(int size, const std::string& preset, float scale) {
             }
         }
     }
+    volume.mark_modified();
     return volume;
 }
 

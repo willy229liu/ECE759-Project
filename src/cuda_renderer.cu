@@ -171,26 +171,32 @@ public:
         // Start measuring only the actual density transfer.
         const auto upload_start = std::chrono::steady_clock::now();
 
-        if (use_texture) {
-            cudaMemcpy3DParms copy_params{};
+        const uint64_t current_generation = scene.volume.generation();
 
-            copy_params.srcPtr = make_cudaPitchedPtr(
-                    const_cast<float*>(host_volume.data),
-                    n * sizeof(float),  // Pitch in bytes
-                    n,                  // Logical width in elements
-                    n                   // Logical height in rows
-                    );
+        if (!density_uploaded_ || current_generation != uploaded_generation_) {
+            if (use_texture) {
+                cudaMemcpy3DParms copy_params{};
 
-            copy_params.dstArray = density_array_;
-            copy_params.extent = make_cudaExtent(n, n, n);
-            copy_params.kind = cudaMemcpyHostToDevice;
+                copy_params.srcPtr = make_cudaPitchedPtr(
+                        const_cast<float*>(host_volume.data),
+                        n * sizeof(float),  // Pitch in bytes
+                        n,                  // Logical width in elements
+                        n                   // Logical height in rows
+                        );
 
-            check_cuda(cudaMemcpy3D(&copy_params), "cudaMemcpy3D density");
-        } else {
-            check_cuda(
-                    cudaMemcpy(device_density_, host_volume.data, density_bytes, cudaMemcpyHostToDevice),
-                    "cudaMemcpy density"
-                    );
+                copy_params.dstArray = density_array_;
+                copy_params.extent = make_cudaExtent(n, n, n);
+                copy_params.kind = cudaMemcpyHostToDevice;
+
+                check_cuda(cudaMemcpy3D(&copy_params), "cudaMemcpy3D density");
+            } else {
+                check_cuda(
+                        cudaMemcpy(device_density_, host_volume.data, density_bytes, cudaMemcpyHostToDevice),
+                        "cudaMemcpy density"
+                        );
+            }
+            uploaded_generation_ = current_generation;
+            density_uploaded_ = true;
         }
 
         const auto upload_end = std::chrono::steady_clock::now();
@@ -411,6 +417,9 @@ private:
     }
 
     BackendOptions options_;
+
+    uint64_t uploaded_generation_ = 0;
+    bool density_uploaded_ = false;
 
     cudaTextureObject_t density_texture_ = 0;
 

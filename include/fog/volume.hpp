@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <string>
 #include <vector>
+#include <cstdint>
 
 namespace fog {
 
@@ -41,6 +42,8 @@ class DensityVolume {
 public:
     explicit DensityVolume(int size, float initial_density = 0);
     int size() const { return size_; }
+    uint64_t generation() const { return generation_; }
+    void mark_modified();
     VolumeView view() const { return {data_.data(), size_}; }
     float& at(int x, int y, int z) {
         return data_[(static_cast<std::size_t>(z) * size_ + y) * size_ + x];
@@ -48,6 +51,7 @@ public:
 private:
     int size_;
     std::vector<float> data_;
+    uint64_t generation_ = 0;
 };
 
 DensityVolume make_volume(int size, const std::string& preset = "fog", float density_scale = 1);
