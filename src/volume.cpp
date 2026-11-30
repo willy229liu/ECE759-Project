@@ -20,6 +20,33 @@ DensityVolume::DensityVolume(int size, float initial_density) : size_(size) {
     data_.assign(static_cast<std::size_t>(size) * size * size, initial_density);
 }
 
+float quantize_u8(const VolumeView& volume, std::vector<std::uint8_t>& out) {
+    const std::size_t n = static_cast<std::size_t>(volume.size);
+    const std::size_t count = n * n * n;
+
+    float max_density = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (volume.data[i] > max_density) max_density = volume.data[i];
+    }
+
+    out.resize(count);
+    if (max_density <= 0) {
+        // Empty volume: every byte is 0 and the scale does not matter.
+        for (std::size_t i = 0; i < count; ++i) out[i] = 0;
+        return 0;
+    }
+
+    // Round to the nearest of the 256 levels.
+    for (std::size_t i = 0; i < count; ++i) {
+        const float level = volume.data[i] / max_density * 255.0f + 0.5f;
+        int q = static_cast<int>(level);
+        if (q > 255) q = 255;
+        if (q < 0) q = 0;
+        out[i] = static_cast<std::uint8_t>(q);
+    }
+    return max_density / 255.0f;
+}
+
 DensityVolume make_volume(int size, const std::string& preset, float scale) {
     if (!std::isfinite(scale) || scale < 0 || scale > 100)
         throw std::invalid_argument("Density scale must be in [0, 100].");

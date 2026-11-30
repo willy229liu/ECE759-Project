@@ -82,7 +82,24 @@ for access in global texture; do
     --block-x 16 --block-y 16 --density-access "$access" --warmup 5 --repeats 30
 done
 
-# 4. Problem size: image, grid and step for serial, OpenMP 8 threads and CUDA 16x16 global.
+# 4. 8-bit (u8) density storage vs float (f32), same workload, 16x16 blocks.
+#    Warm runs: kernel time and image error vs serial.
+for access in global texture; do
+  run "u8-$access-16x16" "$main" "${standard[@]}" --backend cuda \
+    --block-x 16 --block-y 16 --density-access "$access" --density-format u8 --warmup 5 --repeats 30
+done
+#    Cold runs (no warmup): the grid is cached on the GPU after the first render,
+#    so only the first sample shows the real upload time (upload_first_ms).
+for format in f32 u8; do
+  for access in global texture; do
+    for i in 1 2 3; do
+      run "upload-$format-$access-$i" "$main" "${standard[@]}" --backend cuda \
+        --block-x 16 --block-y 16 --density-access "$access" --density-format "$format" --warmup 0 --repeats 1
+    done
+  done
+done
+
+# 5. Problem size: image, grid and step for serial, OpenMP 8 threads and CUDA 16x16 global.
 for size in 720 1440; do
   for volume in 64 128 256; do
     for step in 0.0125 0.025; do

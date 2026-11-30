@@ -50,6 +50,8 @@ std::unique_ptr<Renderer> make_renderer(const std::string& name, const BackendOp
         throw std::invalid_argument("OpenMP threads must be zero (runtime default) or positive.");
     if (name == "cuda" && (options.block_x < 1 || options.block_y < 1 || options.block_x > 1024 / options.block_y))
         throw std::invalid_argument("CUDA block dimensions must be positive, with at most 1024 threads per block.");
+    if (name != "cuda" && options.density_format != DensityFormat::f32)
+        throw std::invalid_argument("--density-format u8 is only supported by the cuda backend.");
     for (const auto& backend : backends) {
         if (name != backend.name) continue;
         const auto reason = unavailable_reason(backend);

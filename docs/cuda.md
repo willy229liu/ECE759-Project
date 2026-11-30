@@ -81,6 +81,30 @@ The renderer supports two density-access modes:
 - **Global memory:** Reads density values from a linear device-memory buffer.
 - **Texture memory:** Uses a CUDA 3D texture for density access.
 
+### 8-bit Density Storage
+
+```bash
+./build-cmake/fog_render \
+  --backend cuda \
+  --density-format u8 \
+  --output outputs/u8.ppm
+```
+
+`--density-format u8` stores the grid as one byte per voxel instead of a 4-byte float
+(a 256³ grid becomes 16 MB instead of 64 MB). Each byte `q` means the density
+`q * scale`, with `scale = max density / 255`. The byte is turned into a float right
+after it is read, so the trilinear interpolation and ray marching are the same as the
+float path. It works with both `--density-access global` and `texture`. The default is
+`f32`. Only the CUDA backend accepts `u8`.
+
+The float-to-byte conversion runs on the host when the grid changes. It is reported as
+`convert_ms` in the metrics file and is not part of `upload_ms`.
+
+Expected error: rendering the layered scene (720 × 720, 256³, step 0.0125) on the CPU
+with the 8-bit values put back into the float grid gives RMSE 4.9e-5 and max abs 5.6e-4
+vs the float image. The real CUDA numbers come from `slurm/experiments.sbatch`
+(`u8-*` runs) and `scripts/validate.py` (reported, not pass or fail).
+
 ### Running the Interactive GUI Viewer
 
 To build and launch the interactive viewer with CUDA support:

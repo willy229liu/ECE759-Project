@@ -159,6 +159,17 @@ def main():
                         runner.check("cuda texture vs serial (report only)", reference, pfm, 0, 0, report_only=True)
                     except RuntimeError as error:
                         runner.skip("cuda texture", str(error).splitlines()[-1])
+                    # 8-bit density storage loses precision on purpose. Its error is
+                    # reported on its own line, not pass or fail.
+                    for access in ["global", "texture"]:
+                        try:
+                            pfm, _ = runner.render(case_args, ["--backend", "cuda", "--density-access", access,
+                                                               "--density-format", "u8"],
+                                                   f"{case_name}-cudau8{access}")
+                            runner.check(f"cuda u8 {access} vs serial float (report only)", reference, pfm, 0, 0,
+                                         report_only=True)
+                        except RuntimeError as error:
+                            runner.skip(f"cuda u8 {access}", str(error).splitlines()[-1])
                 else:
                     runner.skip("cuda", "not available in this build")
             except (RuntimeError, ValueError) as error:

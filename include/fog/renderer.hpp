@@ -51,13 +51,17 @@ struct RenderStats {
     std::optional<double> kernel_ms = std::nullopt;
     std::optional<double> upload_ms = std::nullopt;
     std::optional<double> download_ms = std::nullopt;
+    std::optional<double> convert_ms = std::nullopt; // float -> 8-bit density on the host
 };
 
 enum class DensityAccess { global, texture };
+// How the CUDA backend stores the density grid on the GPU.
+enum class DensityFormat { f32, u8 };
 struct BackendOptions {
     int threads = 0; // OpenMP runtime default
     int block_x = 16, block_y = 16;
     DensityAccess density_access = DensityAccess::global;
+    DensityFormat density_format = DensityFormat::f32;
 };
 
 struct BackendInfo {

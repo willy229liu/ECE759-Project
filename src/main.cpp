@@ -123,7 +123,8 @@ void write_metrics(const Options& o, const std::string& backend,
         out << "  \"requested_threads\": " << o.backend_options.threads << ",\n";
     if (backend == "cuda")
         out << "  \"block_x\": " << o.backend_options.block_x << ", \"block_y\": " << o.backend_options.block_y
-            << ", \"density_access\": " << json_string(fog::cli::density_access_name(o.backend_options.density_access)) << ",\n";
+            << ", \"density_access\": " << json_string(fog::cli::density_access_name(o.backend_options.density_access))
+            << ", \"density_format\": " << json_string(fog::cli::density_format_name(o.backend_options.density_format)) << ",\n";
     out
         << "  \"compiler\": " << json_string(fog::compiler_version()) << ",\n"
         << "  \"scene\": " << json_string(o.scene) << ",\n  \"camera\": " << json_string(o.camera) << ",\n"

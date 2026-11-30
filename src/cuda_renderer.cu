@@ -5,12 +5,16 @@
 #include <cstddef>
 #include <string>
 #include <chrono>
+#include <cstdint>
+#include <vector>
 
 namespace fog::detail {
 
 // Baseline mapping. The backend owner supplies device allocation, launch,
 // synchronization and transfers through Renderer::render.
-__global__ void render_global_pixels(PreparedFrame frame, VolumeView volume, Vec3* output) {
+// Volume is VolumeView (float grid) or VolumeViewU8 (8-bit grid).
+template<class Volume>
+__global__ void render_global_pixels(PreparedFrame frame, Volume volume, Vec3* output) {
     const int x = blockIdx.x * blockDim.x + threadIdx.x;
     const int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= frame.settings.width || y >= frame.settings.height) return;
@@ -37,9 +41,33 @@ struct TextureVolumeView {
     }
 };
 
+// Same texture view, but the texture holds 8-bit values.
+// The byte is turned into a float right after the fetch.
+struct TextureVolumeViewU8 {
+    cudaTextureObject_t texture;
+    int size;
+    float scale;
+
+    __device__ float at(int x, int y, int z) const {
+        const unsigned char q = tex3D<unsigned char>(
+            texture,
+            static_cast<float>(x) + 0.5f,
+            static_cast<float>(y) + 0.5f,
+            static_cast<float>(z) + 0.5f
+        );
+        return static_cast<float>(q) * scale;
+    }
+
+    __device__ float sample(Vec3 p) const {
+        return sample_density(*this, size, p);
+    }
+};
+
+// Volume is TextureVolumeView or TextureVolumeViewU8.
+template<class Volume>
 __global__ void render_texture_pixels(
     PreparedFrame frame,
-    TextureVolumeView volume,
+    Volume volume,
     Vec3* output
 ) {
     const int x = blockIdx.x * blockDim.x + threadIdx.x;
@@ -140,8 +168,17 @@ public:
         const std::size_t n =
             static_cast<std::size_t>(scene.volume.size());
 
+        const bool use_u8 =
+            options_.density_format == DensityFormat::u8;
+
+        // One voxel is 4 bytes as float, 1 byte as 8-bit.
+        std::size_t voxel_bytes = sizeof(float);
+        if (use_u8) {
+            voxel_bytes = sizeof(std::uint8_t);
+        }
+
         const std::size_t density_bytes =
-            n * n * n * sizeof(float);
+            n * n * n * voxel_bytes;
 
         const std::size_t width =
             static_cast<std::size_t>(settings.width);
@@ -164,22 +201,40 @@ public:
         VolumeView host_volume = scene.volume.view();
 
         if (use_texture) {
-            ensure_texture_array(host_volume.size);
+            ensure_texture_array(host_volume.size, use_u8);
             ensure_texture_object();
+        }
+
+        const uint64_t current_generation = scene.volume.generation();
+        const bool need_upload =
+            !density_uploaded_ || current_generation != uploaded_generation_;
+
+        // 8-bit format: convert the float grid on the host first.
+        // Timed on its own, so upload_ms stays the transfer time only.
+        double convert_ms = 0.0;
+        if (use_u8 && need_upload) {
+            const auto convert_start = std::chrono::steady_clock::now();
+            u8_scale_ = quantize_u8(host_volume, host_u8_);
+            const auto convert_end = std::chrono::steady_clock::now();
+            convert_ms = std::chrono::duration<double, std::milli>(convert_end - convert_start).count();
+        }
+
+        // The bytes to copy: the float grid, or the 8-bit copy.
+        const void* upload_source = host_volume.data;
+        if (use_u8) {
+            upload_source = host_u8_.data();
         }
 
         // Start measuring only the actual density transfer.
         const auto upload_start = std::chrono::steady_clock::now();
 
-        const uint64_t current_generation = scene.volume.generation();
-
-        if (!density_uploaded_ || current_generation != uploaded_generation_) {
+        if (need_upload) {
             if (use_texture) {
                 cudaMemcpy3DParms copy_params{};
 
                 copy_params.srcPtr = make_cudaPitchedPtr(
-                        const_cast<float*>(host_volume.data),
-                        n * sizeof(float),  // Pitch in bytes
+                        const_cast<void*>(upload_source),
+                        n * voxel_bytes,    // Pitch in bytes
                         n,                  // Logical width in elements
                         n                   // Logical height in rows
                         );
@@ -191,7 +246,7 @@ public:
                 check_cuda(cudaMemcpy3D(&copy_params), "cudaMemcpy3D density");
             } else {
                 check_cuda(
-                        cudaMemcpy(device_density_, host_volume.data, density_bytes, cudaMemcpyHostToDevice),
+                        cudaMemcpy(device_density_, upload_source, density_bytes, cudaMemcpyHostToDevice),
                         "cudaMemcpy density"
                         );
             }
@@ -203,7 +258,6 @@ public:
 
         const double upload_ms = std::chrono::duration<double, std::milli>(upload_end - upload_start).count();
 
-        VolumeView device_volume{device_density_, host_volume.size};
 
         dim3 block(options_.block_x, options_.block_y);
 
@@ -220,23 +274,32 @@ public:
                 "record kernel start"
                 );
 
-        if (options_.density_access == DensityAccess::texture) {
+        if (use_texture && use_u8) {
+            TextureVolumeViewU8 texture_volume{
+                density_texture_,
+                host_volume.size,
+                u8_scale_
+            };
+            render_texture_pixels<<<grid, block>>>(frame, texture_volume, device_output_);
+        } else if (use_texture) {
             TextureVolumeView texture_volume{
                 density_texture_,
-                    host_volume.size
+                host_volume.size
             };
-
-            render_texture_pixels<<<grid, block>>>(
-                    frame,
-                    texture_volume,
-                    device_output_
-                    );
+            render_texture_pixels<<<grid, block>>>(frame, texture_volume, device_output_);
+        } else if (use_u8) {
+            VolumeViewU8 device_volume{
+                static_cast<const std::uint8_t*>(device_density_),
+                host_volume.size,
+                u8_scale_
+            };
+            render_global_pixels<<<grid, block>>>(frame, device_volume, device_output_);
         } else {
-            render_global_pixels<<<grid, block>>>(
-                    frame,
-                    device_volume,
-                    device_output_
-                    );
+            VolumeView device_volume{
+                static_cast<const float*>(device_density_),
+                host_volume.size
+            };
+            render_global_pixels<<<grid, block>>>(frame, device_volume, device_output_);
         }
 
         check_cuda(
@@ -294,6 +357,9 @@ public:
         stats.render_ms = kernel_ms;
         stats.upload_ms = upload_ms;
         stats.download_ms = download_ms;
+        if (use_u8) {
+            stats.convert_ms = convert_ms;
+        }
 
 
         return stats;
@@ -314,7 +380,7 @@ private:
 
             check_cuda(
                 cudaMalloc(
-                    reinterpret_cast<void**>(&device_density_),
+                    &device_density_,
                     density_bytes
                 ),
                 "cudaMalloc density"
@@ -342,7 +408,7 @@ private:
         }
     }
 
-    void ensure_texture_array(int size) {
+    void ensure_texture_array(int size, bool use_u8) {
         // Reuse the existing array if its dimensions haven't changed.
         if (density_array_ && density_array_size_ == size) {
             return;
@@ -367,6 +433,9 @@ private:
         }
 
         cudaChannelFormatDesc channel_desc = cudaCreateChannelDesc<float>();
+        if (use_u8) {
+            channel_desc = cudaCreateChannelDesc<unsigned char>();
+        }
 
         cudaExtent extent = make_cudaExtent(size, size, size);
 
@@ -423,7 +492,12 @@ private:
 
     cudaTextureObject_t density_texture_ = 0;
 
-    float* device_density_ = nullptr;
+    // Float grid or 8-bit grid, depending on options_.density_format.
+    void* device_density_ = nullptr;
+
+    // 8-bit copy on the host and the scale that turns a byte back into a density.
+    std::vector<std::uint8_t> host_u8_;
+    float u8_scale_ = 0.0f;
     Vec3* device_output_ = nullptr;
 
     // Texture-memory storage.

@@ -38,6 +38,25 @@ struct VolumeView {
     FOG_HOST_DEVICE float sample(Vec3 p) const { return sample_density(*this, size, p); }
 };
 
+// 8-bit copy of the density grid. Each byte q stands for the density q * scale,
+// where scale = (largest density) / 255. The byte is turned into a float right
+// after it is read, so sample_density does the same interpolation math as the
+// float grid.
+struct VolumeViewU8 {
+    const std::uint8_t* data;
+    int size;
+    float scale;
+    FOG_HOST_DEVICE float at(int x, int y, int z) const {
+        const std::uint8_t q = data[(static_cast<std::size_t>(z) * size + y) * size + x];
+        return static_cast<float>(q) * scale;
+    }
+    FOG_HOST_DEVICE float sample(Vec3 p) const { return sample_density(*this, size, p); }
+};
+
+// Fills out with the 8-bit copy of volume (0..max density -> 0..255) and
+// returns the scale that turns a byte back into a density.
+float quantize_u8(const VolumeView& volume, std::vector<std::uint8_t>& out);
+
 class DensityVolume {
 public:
     explicit DensityVolume(int size, float initial_density = 0);
