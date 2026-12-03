@@ -25,6 +25,7 @@ struct Options {
     std::string workload = "comparison";
     std::filesystem::path output_dir;
     int frames = 0;
+    int size = 0; // square render resolution in pixels; 0 keeps the workload's size
     bool paused = false;
     bool record = false; // screen-recording layout: image only, FPS and render time in the corner
 };
@@ -51,6 +52,9 @@ Options options(int argc, char** argv) {
         else if (key == "--frames") {
             o.frames = fog::cli::integer(value);
             if (o.frames < 1) throw std::invalid_argument("Frames must be a positive integer.");
+        } else if (key == "--size") {
+            o.size = fog::cli::integer(value);
+            if (o.size < 160 || o.size > 3840) throw std::invalid_argument("Size must be between 160 and 3840 pixels.");
         } else throw std::invalid_argument("Unknown option: " + key);
     }
     if (o.workload != "comparison" && o.workload != "preview")
@@ -94,6 +98,10 @@ struct App {
     App(const Options& o, std::unique_ptr<fog::Renderer> initial)
         : renderer(std::move(initial)), paused(o.paused), record_mode(o.record) {
         apply_workload(o.workload == "comparison" ? 1 : 0);
+        if (o.size > 0 && o.size != width) {
+            width = o.size;
+            workload = 2; // Custom
+        }
     }
     fog::Scene scene = fog::make_scene(64, "layered");
     fog::Bounds base_bounds = scene.bounds;
@@ -371,6 +379,25 @@ void draw_controls_view(App& app, fog::OpenGLPresenter& presenter, const Options
     ImGui::End();
 }
 
+// In the recording view the window cannot be resized: its inner area is locked to the
+// render resolution, so one image pixel is one screen pixel. The full layout is resizable.
+void update_window_mode(GLFWwindow* window, const App& app, bool& was_record) {
+    if (app.record_mode) {
+        if (!was_record) {
+            glfwSetWindowSizeLimits(window, GLFW_DONT_CARE, GLFW_DONT_CARE, GLFW_DONT_CARE, GLFW_DONT_CARE);
+            glfwSetWindowAttrib(window, GLFW_RESIZABLE, GLFW_FALSE);
+        }
+        int width, height;
+        glfwGetWindowSize(window, &width, &height);
+        if (width != app.width || height != app.width) glfwSetWindowSize(window, app.width, app.width);
+    } else if (was_record) {
+        glfwSetWindowAttrib(window, GLFW_RESIZABLE, GLFW_TRUE);
+        glfwSetWindowSize(window, 1160, 820);
+        glfwSetWindowSizeLimits(window, 960, 720, GLFW_DONT_CARE, GLFW_DONT_CARE);
+    }
+    was_record = app.record_mode;
+}
+
 void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
     if (app.record_mode) {
         draw_record_view(app, presenter);
@@ -423,8 +450,10 @@ int run(const Options& opts, GLFWwindow* window, std::unique_ptr<fog::Renderer> 
     std::vector<Sample> samples;
     auto previous = Clock::now();
     bool first = true;
+    bool was_record = false;
     int frame = 0;
     while (!glfwWindowShouldClose(window)) {
+        update_window_mode(window, app, was_record);
         if (app.pending_backend) {
             try {
                 app.renderer = fog::make_renderer(app.pending_backend, opts.backend_options);
@@ -493,8 +522,10 @@ int main(int argc, char** argv) {
         if (argc == 2 && std::string(argv[1]) == "--help") {
             std::cout << "Fog Lab: shared OpenGL viewer for the Renderer API\n"
                       << "Options: --paused --record --frames N --capture PATH.png\n"
+                      << "         --size N (square render resolution, 160-3840 px; default from workload)\n"
                       << "         --record starts in the recording view: image only, with FPS and\n"
-                      << "         render time in the corner (press H to switch views)\n"
+                      << "         render time in the corner (press H to switch views). The window\n"
+                      << "         is locked to the render resolution and cannot be resized.\n"
                       << "         --stats PATH.json --output-dir DIR\n"
                       << "         --workload comparison|preview (default comparison)\n";
             fog::cli::print_backend_help(std::cout);
@@ -511,14 +542,8 @@ int main(int argc, char** argv) {
         if (!glfwInit()) throw std::runtime_error("Cannot initialize GLFW. A desktop display is required.");
         glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2); glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
         const std::string title = "Fog Lab | " + opts.backend;
-        // The recording layout shows only the square image, so it starts as a square window.
-        int window_width = 1160;
-        int window_height = 820;
-        if (opts.record) {
-            window_width = 820;
-            window_height = 820;
-        }
-        GLFWwindow* window = glfwCreateWindow(window_width,window_height,title.c_str(),nullptr,nullptr);
+        // With --record, the first frame resizes the window to the render resolution.
+        GLFWwindow* window = glfwCreateWindow(1160,820,title.c_str(),nullptr,nullptr);
         if (!window) { glfwTerminate(); throw std::runtime_error("Cannot create an OpenGL window."); }
         if (!opts.record) glfwSetWindowSizeLimits(window,960,720,GLFW_DONT_CARE,GLFW_DONT_CARE);
         glfwMakeContextCurrent(window); glfwSwapInterval(1);
