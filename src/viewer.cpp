@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <cstdio>
@@ -169,6 +170,23 @@ void section(const char* title) {
     ImGui::Spacing(); ImGui::TextDisabled("%s", title); ImGui::Separator();
 }
 
+// ImGui draw callbacks that run on the render thread right before and after the image is drawn.
+void begin_display_callback(const ImDrawList*, const ImDrawCmd* command) {
+    static_cast<const fog::OpenGLPresenter*>(command->UserCallbackData)->begin_display();
+}
+void end_display_callback(const ImDrawList*, const ImDrawCmd* command) {
+    static_cast<const fog::OpenGLPresenter*>(command->UserCallbackData)->end_display();
+}
+
+// Draw the scene image as an ImGui item. The presenter's shader converts the float image
+// to display colors on the GPU, only for this one draw.
+void draw_scene_image(fog::OpenGLPresenter& presenter, ImVec2 size) {
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddCallback(begin_display_callback, &presenter);
+    ImGui::Image(static_cast<ImTextureID>(presenter.texture()), size);
+    draw->AddCallback(end_display_callback, &presenter);
+}
+
 // Draw text lines, right-aligned, in a dark box at the top-right corner of the last
 // ImGui item (the scene image). The first line is drawn in the accent color.
 void draw_corner_text(const char* const lines[], const float sizes[], int count) {
@@ -221,7 +239,7 @@ void draw_record_view(App& app, fog::OpenGLPresenter& presenter) {
     const ImVec2 region = ImGui::GetContentRegionAvail();
     const float side = std::min(region.x, region.y);
     ImGui::SetCursorPos({(region.x-side)*0.5f, (region.y-side)*0.5f});
-    ImGui::Image(static_cast<ImTextureID>(presenter.texture()), {side, side});
+    draw_scene_image(presenter, {side, side});
     handle_camera_input(app);
     char fps_line[32];
     char time_line[48];
@@ -290,7 +308,7 @@ void draw_controls_view(App& app, fog::OpenGLPresenter& presenter, const Options
     const float w = std::min(region.x, region.y), h = w;
     const ImVec2 start = ImGui::GetCursorPos();
     ImGui::SetCursorPos({start.x+(region.x-w)*0.5f, start.y+(region.y-h)*0.5f});
-    ImGui::Image(static_cast<ImTextureID>(presenter.texture()), {w,h});
+    draw_scene_image(presenter, {w,h});
     handle_camera_input(app);
     {
         // FPS, voxel count and pixel count in the top-right corner of the image.
@@ -501,8 +519,18 @@ int run(const Options& opts, GLFWwindow* window, std::unique_ptr<fog::Renderer> 
         glfwSwapBuffers(window);
         if (!opts.stats.empty()) {
             sample.work_ms = std::chrono::duration<double, std::milli>(Clock::now()-start).count();
+            // FNV-1a style hash of the rendered float pixels, only when --stats asks for it.
+            // It reads each float's 32 bits at once, which is 4 times faster than byte by byte.
             std::uint64_t hash = 14695981039346656037ull;
-            for (unsigned char value : presenter.rgb8()) { hash ^= value; hash *= 1099511628211ull; }
+            for (const fog::Vec3& pixel : app.image.pixels) {
+                const float channels[3] = {pixel.x, pixel.y, pixel.z};
+                for (float channel : channels) {
+                    std::uint32_t bits;
+                    std::memcpy(&bits, &channel, sizeof(bits));
+                    hash ^= bits;
+                    hash *= 1099511628211ull;
+                }
+            }
             sample.hash = hash;
             samples.push_back(sample);
         }

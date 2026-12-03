@@ -50,6 +50,6 @@ make
   --output outputs/layered-static.png --metrics outputs/layered-static.json
 ```
 
-Viewer JSON records `render_ms`, `render_call_ms`, `frame_work_ms`, actual start-to-start `frame_period_ms`, rolling `viewer_fps`, image dimensions, grid size, step, scene preset, fog size, simulation time, and image hash. The first frame has no previous frame period, so its period and displayed FPS start at zero. Frame timing is measured by the existing shared meter for all rendering backends.
+Viewer JSON records `render_ms`, `render_call_ms`, `frame_work_ms`, actual start-to-start `frame_period_ms`, rolling `viewer_fps`, image dimensions, grid size, step, scene preset, fog size, simulation time, and image hash. The hash covers the rendered linear float pixels (not the 8-bit display colors), so it does not depend on the GPU display shader. The first frame has no previous frame period, so its period and displayed FPS start at zero. Frame timing is measured by the existing shared meter for all rendering backends.
 
 Keep the scene, camera, animation state, bounds, resolution, grid, step, and precision fixed when comparing CPU and future GPU implementations. Use Euler compute-node measurements for final project results. The optional OpenMP and CUDA slots await the parallel renderer implementations.
