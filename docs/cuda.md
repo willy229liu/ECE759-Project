@@ -123,6 +123,23 @@ python3 scripts/run_viewer.py --build-cuda --backend cuda --workload preview
 
 The preview workload uses a smaller rendering configuration for a more responsive interactive experience.
 
+**Windows.** `nvcc` on Windows only works with the MSVC compiler, so the launcher sets up the
+build by itself when `--build-cuda` is given:
+
+- It finds the CUDA Toolkit from `CUDA_PATH`, or the newest folder under
+  `C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA`.
+- It loads the MSVC x64 environment from Visual Studio 2022 (`vcvars64.bat`, found with `vswhere`).
+- It builds with `cl` and Ninja, even if another compiler such as MinGW `g++` is on `PATH`.
+- It adds the CUDA `bin\x64` folder (the CUDA runtime DLL) to `PATH` when it starts the viewer.
+
+Requirements: Visual Studio 2022 or Build Tools with **Desktop development with C++**, and the
+CUDA Toolkit (`winget install --id Nvidia.CUDA --exact`). RTX 50-series GPUs need CUDA 12.8 or
+newer. Tested on Windows 11 with CUDA 13.5, MSVC 14.38 and an RTX 5080 Laptop GPU:
+
+```powershell
+python scripts/run_viewer.py --build-openmp --build-cuda --list-backends
+```
+
 **Note:** The CUDA build configuration must specify a CUDA architecture. If the launcher does not set one automatically, add the following to its CMake configuration arguments:
 
 ```python
