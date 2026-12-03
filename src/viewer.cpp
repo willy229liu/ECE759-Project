@@ -26,6 +26,7 @@ struct Options {
     std::filesystem::path output_dir;
     int frames = 0;
     bool paused = false;
+    bool record = false; // screen-recording layout: image only, FPS and render time in the corner
 };
 Options options(int argc, char** argv) {
     Options o;
@@ -38,6 +39,7 @@ Options options(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string key = argv[i];
         if (key == "--paused") { o.paused = true; continue; }
+        if (key == "--record") { o.record = true; continue; }
         if (i+1 == argc) throw std::invalid_argument("Missing value for " + key);
         const std::string value = argv[++i];
         if (fog::cli::parse_backend_option(o.backend_options, key, value)) continue;
@@ -90,7 +92,7 @@ struct Sample {
 
 struct App {
     App(const Options& o, std::unique_ptr<fog::Renderer> initial)
-        : renderer(std::move(initial)), paused(o.paused) {
+        : renderer(std::move(initial)), paused(o.paused), record_mode(o.record) {
         apply_workload(o.workload == "comparison" ? 1 : 0);
     }
     fog::Scene scene = fog::make_scene(64, "layered");
@@ -107,6 +109,7 @@ struct App {
     float fog_size = 1;
     double time = 0;
     bool paused = false, orbit = true, animate = true;
+    bool record_mode = false;
     int width = 720, volume_size = 64, preset = 0, workload = 1;
     std::string status = "Drag the scene to look around.";
     double notice_until = 0;
@@ -158,8 +161,106 @@ void section(const char* title) {
     ImGui::Spacing(); ImGui::TextDisabled("%s", title); ImGui::Separator();
 }
 
-void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
+// Draw text lines, right-aligned, in a dark box at the top-right corner of the last
+// ImGui item (the scene image). The first line is drawn in the accent color.
+void draw_corner_text(const char* const lines[], const float sizes[], int count) {
+    ImFont* font = ImGui::GetFont();
+    float box_width = 0, box_height = 0;
+    for (int i = 0; i < count; ++i) {
+        const ImVec2 t = font->CalcTextSizeA(sizes[i], 1.0e30f, 0, lines[i]);
+        if (t.x > box_width) box_width = t.x;
+        box_height += t.y + 2;
+    }
+    const ImVec2 corner = ImGui::GetItemRectMax();
+    const ImVec2 top_left = {corner.x-box_width-18, ImGui::GetItemRectMin().y+8};
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled({top_left.x-6, top_left.y-3}, {top_left.x+box_width+6, top_left.y+box_height+3},
+                        IM_COL32(0,0,0,150), 4);
+    float y = top_left.y;
+    for (int i = 0; i < count; ++i) {
+        const ImVec2 t = font->CalcTextSizeA(sizes[i], 1.0e30f, 0, lines[i]);
+        ImU32 color = IM_COL32(210,215,220,255);
+        if (i == 0) color = IM_COL32(110,240,200,255);
+        draw->AddText(font, sizes[i], {top_left.x+box_width-t.x, y}, color, lines[i]);
+        y += t.y + 2;
+    }
+}
+
+// Left drag over the image orbits the camera, the mouse wheel zooms.
+// Call it right after ImGui::Image so that "hovered" means the image.
+void handle_camera_input(App& app) {
+    if (!ImGui::IsItemHovered()) return;
     ImGuiIO& io = ImGui::GetIO();
+    if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0)) {
+        app.yaw -= io.MouseDelta.x*0.008f;
+        app.pitch = std::clamp(app.pitch+io.MouseDelta.y*0.006f, -0.1f, 1.3f);
+        app.orbit = false;
+    }
+    app.distance = std::clamp(app.distance*std::exp(-io.MouseWheel*0.12f), 1.2f, 14.0f);
+}
+
+// Recording layout: only the scene image on black, with FPS and render time in the top-right corner.
+void draw_record_view(App& app, fog::OpenGLPresenter& presenter) {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(viewport->WorkPos);
+    ImGui::SetNextWindowSize(viewport->WorkSize);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0,0});
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0,0,0,255));
+    ImGui::Begin("Fog Lab recording", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
+                 ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    // Largest square that fits, centered in the window.
+    const ImVec2 region = ImGui::GetContentRegionAvail();
+    const float side = std::min(region.x, region.y);
+    ImGui::SetCursorPos({(region.x-side)*0.5f, (region.y-side)*0.5f});
+    ImGui::Image(static_cast<ImTextureID>(presenter.texture()), {side, side});
+    handle_camera_input(app);
+    char fps_line[32];
+    char time_line[48];
+    std::snprintf(fps_line, sizeof(fps_line), "%.1f FPS", app.meter.fps());
+    std::snprintf(time_line, sizeof(time_line), "Render %.2f ms", app.render_stats.render_ms);
+    const char* lines[2] = {fps_line, time_line};
+    const float sizes[2] = {ImGui::GetFontSize()*2.2f, ImGui::GetFontSize()*1.4f};
+    draw_corner_text(lines, sizes, 2);
+    ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+}
+
+// Keyboard shortcuts shared by both layouts.
+void handle_keys(App& app) {
+    if (ImGui::GetIO().WantTextInput) return;
+    if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) app.paused = !app.paused;
+    if (ImGui::IsKeyPressed(ImGuiKey_R, false)) app.reset_camera();
+    if (ImGui::IsKeyPressed(ImGuiKey_H, false)) app.record_mode = !app.record_mode;
+    // 1, 2, 3 switch to the first, second, third backend (cpu, openmp, cuda) when it is available.
+    const ImGuiKey number_keys[3] = {ImGuiKey_1, ImGuiKey_2, ImGuiKey_3};
+    for (int i = 0; i < 3 && i < static_cast<int>(app.backends.size()); ++i) {
+        if (!ImGui::IsKeyPressed(number_keys[i], false)) continue;
+        const fog::BackendInfo& backend = app.backends[i];
+        if (!backend.unavailable_reason.empty()) {
+            app.status = std::string(backend.name) + " is unavailable: " + backend.unavailable_reason;
+            app.notice_until = glfwGetTime()+5;
+        } else if (std::string(app.renderer->name()) != backend.name) {
+            app.pending_backend = backend.name;
+        }
+    }
+}
+
+// A short message box, for example after Save PNG or a failed backend switch.
+void draw_notice(App& app) {
+    if (glfwGetTime() >= app.notice_until) return;
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos({viewport->WorkPos.x+30, viewport->WorkPos.y+80});
+    ImGui::SetNextWindowBgAlpha(0.94f);
+    ImGui::SetNextWindowSize({600,0});
+    ImGui::Begin("Status notification", nullptr, ImGuiWindowFlags_NoDecoration |
+                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs);
+    ImGui::TextWrapped("%s", app.status.c_str());
+    ImGui::End();
+}
+
+void draw_controls_view(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
     ImGui::SetNextWindowSize(viewport->WorkSize);
@@ -182,7 +283,7 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
     const ImVec2 start = ImGui::GetCursorPos();
     ImGui::SetCursorPos({start.x+(region.x-w)*0.5f, start.y+(region.y-h)*0.5f});
     ImGui::Image(static_cast<ImTextureID>(presenter.texture()), {w,h});
-    const bool hovered = ImGui::IsItemHovered();
+    handle_camera_input(app);
     {
         // FPS, voxel count and pixel count in the top-right corner of the image.
         const long long n = app.scene.volume.size();
@@ -192,34 +293,9 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
         std::snprintf(lines[2], sizeof(lines[2]), "%lld pixels (%d x %d)",
                       static_cast<long long>(app.settings.width)*app.settings.height,
                       app.settings.width, app.settings.height);
-        ImFont* font = ImGui::GetFont();
+        const char* text[3] = {lines[0], lines[1], lines[2]};
         const float sizes[3] = {ImGui::GetFontSize()*1.6f, ImGui::GetFontSize(), ImGui::GetFontSize()};
-        float box_width = 0, box_height = 0;
-        for (int i = 0; i < 3; ++i) {
-            const ImVec2 t = font->CalcTextSizeA(sizes[i], 1.0e30f, 0, lines[i]);
-            if (t.x > box_width) box_width = t.x;
-            box_height += t.y + 2;
-        }
-        const ImVec2 corner = ImGui::GetItemRectMax();
-        const ImVec2 top_left = {corner.x-box_width-18, ImGui::GetItemRectMin().y+8};
-        ImDrawList* draw = ImGui::GetWindowDrawList();
-        draw->AddRectFilled({top_left.x-6, top_left.y-3}, {top_left.x+box_width+6, top_left.y+box_height+3},
-                            IM_COL32(0,0,0,150), 4);
-        float y = top_left.y;
-        for (int i = 0; i < 3; ++i) {
-            const ImVec2 t = font->CalcTextSizeA(sizes[i], 1.0e30f, 0, lines[i]);
-            const ImU32 color = i == 0 ? IM_COL32(110,240,200,255) : IM_COL32(210,215,220,255);
-            draw->AddText(font, sizes[i], {top_left.x+box_width-t.x, y}, color, lines[i]);
-            y += t.y + 2;
-        }
-    }
-    if (hovered) {
-        if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0)) {
-            app.yaw -= io.MouseDelta.x*0.008f;
-            app.pitch = std::clamp(app.pitch+io.MouseDelta.y*0.006f, -0.1f, 1.3f);
-            app.orbit = false;
-        }
-        app.distance = std::clamp(app.distance*std::exp(-io.MouseWheel*0.12f), 1.2f, 14.0f);
+        draw_corner_text(text, sizes, 3);
     }
     ImGui::EndChild(); ImGui::SameLine(0,14);
     ImGui::BeginChild("Controls", {panel_width, available.y-31}, true);
@@ -290,22 +366,19 @@ void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
         app.notice_until = glfwGetTime()+5;
     }
     ImGui::EndChild();
-    ImGui::TextDisabled("Drag: orbit   Scroll: zoom   Space: pause   R: reset   Esc: close");
+    ImGui::TextDisabled("Drag: orbit   Scroll: zoom   Space: pause   R: reset   H: recording view   Esc: close");
     if (!app.status.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", app.status.c_str());
     ImGui::End();
-    if (glfwGetTime() < app.notice_until) {
-        ImGui::SetNextWindowPos({viewport->WorkPos.x+30, viewport->WorkPos.y+80});
-        ImGui::SetNextWindowBgAlpha(0.94f);
-        ImGui::SetNextWindowSize({600,0});
-        ImGui::Begin("Status notification", nullptr, ImGuiWindowFlags_NoDecoration |
-                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs);
-        ImGui::TextWrapped("%s", app.status.c_str());
-        ImGui::End();
+}
+
+void draw_ui(App& app, fog::OpenGLPresenter& presenter, const Options& opts) {
+    if (app.record_mode) {
+        draw_record_view(app, presenter);
+    } else {
+        draw_controls_view(app, presenter, opts);
     }
-    if (!io.WantTextInput) {
-        if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) app.paused = !app.paused;
-        if (ImGui::IsKeyPressed(ImGuiKey_R, false)) app.reset_camera();
-    }
+    draw_notice(app);
+    handle_keys(app);
 }
 
 void write_stats(const Options& o, const std::vector<Sample>& samples) {
@@ -419,7 +492,9 @@ int main(int argc, char** argv) {
     try {
         if (argc == 2 && std::string(argv[1]) == "--help") {
             std::cout << "Fog Lab: shared OpenGL viewer for the Renderer API\n"
-                      << "Options: --paused --frames N --capture PATH.png\n"
+                      << "Options: --paused --record --frames N --capture PATH.png\n"
+                      << "         --record starts in the recording view: image only, with FPS and\n"
+                      << "         render time in the corner (press H to switch views)\n"
                       << "         --stats PATH.json --output-dir DIR\n"
                       << "         --workload comparison|preview (default comparison)\n";
             fog::cli::print_backend_help(std::cout);
@@ -436,9 +511,16 @@ int main(int argc, char** argv) {
         if (!glfwInit()) throw std::runtime_error("Cannot initialize GLFW. A desktop display is required.");
         glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2); glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
         const std::string title = "Fog Lab | " + opts.backend;
-        GLFWwindow* window = glfwCreateWindow(1160,820,title.c_str(),nullptr,nullptr);
+        // The recording layout shows only the square image, so it starts as a square window.
+        int window_width = 1160;
+        int window_height = 820;
+        if (opts.record) {
+            window_width = 820;
+            window_height = 820;
+        }
+        GLFWwindow* window = glfwCreateWindow(window_width,window_height,title.c_str(),nullptr,nullptr);
         if (!window) { glfwTerminate(); throw std::runtime_error("Cannot create an OpenGL window."); }
-        glfwSetWindowSizeLimits(window,960,720,GLFW_DONT_CARE,GLFW_DONT_CARE);
+        if (!opts.record) glfwSetWindowSizeLimits(window,960,720,GLFW_DONT_CARE,GLFW_DONT_CARE);
         glfwMakeContextCurrent(window); glfwSwapInterval(1);
         IMGUI_CHECKVERSION(); ImGui::CreateContext();
         ImGuiIO& io = ImGui::GetIO();

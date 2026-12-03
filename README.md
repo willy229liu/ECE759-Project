@@ -91,7 +91,15 @@ On the local Apple M5 on November 15, 2026, the earlier 640 x 360 default animat
 | Fog size | Expand or shrink the fog bounds while keeping the bottom fixed |
 | Quality controls | Switch Comparison/Preview, or change the square image size (160-3840 px), density grid size (16-512), and ray step |
 | Save PNG | Save the rendered image under `Pictures/FogLab` in the user directory |
+| H | Switch between the full layout and the recording view |
+| 1 / 2 / 3 | Switch to the cpu / openmp / cuda backend, when it is built |
 | Esc | Close the app |
+
+**Recording view.** For screen recordings, start with `--record` (or press **H**). The window then shows only the scene image on black, with FPS and render time in the top-right corner. Mouse orbit and zoom, Space, R, and the 1 / 2 / 3 backend keys still work. The window title shows the current backend.
+
+```sh
+python3 scripts/run_viewer.py --build-openmp --build-cuda --record --backend cuda
+```
 
 The controls panel scrolls on smaller windows. The fog animation deforms sampling positions in a **precomputed density field**; it is a visual animation, not a fluid simulation. Pausing freezes the scene while the rendering and display loop continues.
 
