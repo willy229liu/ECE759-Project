@@ -95,7 +95,7 @@ On the local Apple M5 on November 15, 2026, the earlier 640 x 360 default animat
 | 1 / 2 / 3 | Switch to the cpu / openmp / cuda backend, when it is built |
 | Esc | Close the app |
 
-**Recording view.** For screen recordings, start with `--record` (or press **H**). The window then shows only the scene image, with FPS and render time in the top-right corner. The window cannot be resized or maximized: its inner area is locked to the render resolution, so one image pixel is one screen pixel. Pressing **H** again returns to the resizable full layout. Mouse orbit and zoom, Space, R, and the 1 / 2 / 3 backend keys still work. The window title shows the current backend.
+**Recording view.** For screen recordings, start with `--record` (or press **H**). The window then shows only the scene image, with the backend name in large letters in the top-left corner and FPS and render time in the top-right corner. The window cannot be resized or maximized: its inner area is locked to the render resolution, so one image pixel is one screen pixel. Pressing **H** again returns to the resizable full layout. Mouse orbit and zoom, Space, R, and the 1 / 2 / 3 backend keys still work.
 
 The render resolution comes from the workload (720 x 720 for Comparison, 360 x 360 for Preview). Use `--size N` to choose another square resolution from 160 to 3840 pixels:
 

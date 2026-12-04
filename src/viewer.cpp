@@ -6,6 +6,7 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl2.h"
 #include <GLFW/glfw3.h>
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -16,6 +17,7 @@
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -212,6 +214,23 @@ void draw_corner_text(const char* const lines[], const float sizes[], int count)
     }
 }
 
+// Draw the backend name in upper case, in a dark box at the top-left corner of the last
+// ImGui item (the scene image).
+void draw_backend_label(const char* backend, float size) {
+    std::string label = backend;
+    for (char& letter : label) {
+        letter = static_cast<char>(std::toupper(static_cast<unsigned char>(letter)));
+    }
+    ImFont* font = ImGui::GetFont();
+    const ImVec2 text_size = font->CalcTextSizeA(size, 1.0e30f, 0, label.c_str());
+    const ImVec2 corner = ImGui::GetItemRectMin();
+    const ImVec2 top_left = {corner.x+18, corner.y+8};
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled({top_left.x-6, top_left.y-3}, {top_left.x+text_size.x+6, top_left.y+text_size.y+3},
+                        IM_COL32(0,0,0,150), 4);
+    draw->AddText(font, size, top_left, IM_COL32(255,255,255,255), label.c_str());
+}
+
 // Left drag over the image orbits the camera, the mouse wheel zooms.
 // Call it right after ImGui::Image so that "hovered" means the image.
 void handle_camera_input(App& app) {
@@ -225,7 +244,8 @@ void handle_camera_input(App& app) {
     app.distance = std::clamp(app.distance*std::exp(-io.MouseWheel*0.12f), 1.2f, 14.0f);
 }
 
-// Recording layout: only the scene image on black, with FPS and render time in the top-right corner.
+// Recording layout: only the scene image on black, the backend name in the top-left corner,
+// and FPS and render time in the top-right corner.
 void draw_record_view(App& app, fog::OpenGLPresenter& presenter) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -248,6 +268,7 @@ void draw_record_view(App& app, fog::OpenGLPresenter& presenter) {
     const char* lines[2] = {fps_line, time_line};
     const float sizes[2] = {ImGui::GetFontSize()*2.2f, ImGui::GetFontSize()*1.4f};
     draw_corner_text(lines, sizes, 2);
+    draw_backend_label(app.renderer->name(), ImGui::GetFontSize()*2.2f);
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
