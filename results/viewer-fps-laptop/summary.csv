@@ -1,0 +1,4 @@
+backend,workload,width,height,volume_size,step_size,cpu_threads,frames_used,render_ms,render_call_ms,frame_work_ms,frame_period_ms,non_render_ms,fps_stats_run,fps_without_hash
+cuda,comparison,720,720,256,0.01250000019,0,540,1.537,2.185,3.507,4.823,1.322,207.35,285.13
+openmp,comparison,720,720,256,0.01250000019,24,55,94.239,94.24,95.424,97.079,1.184,10.3,10.48
+cpu,comparison,720,720,256,0.01250000019,1,12,1240.547,1240.548,1241.394,1248.363,0.845,0.8,0.81

@@ -51,6 +51,24 @@ CUDA 每個 frame 的時間（16x16 block，global memory）：
 
 所有誤差都小於 8-bit 輸出的一階 1/255 ≈ 0.004，肉眼看不出差別。
 
+## Viewer FPS（筆電，錄屏模式，720 x 720）
+
+這組是 Demo 影片用的，在 Willy 的筆電上量，**不是 Euler**，不要和上面的加速比混在一起比。
+
+- 資料：`results/viewer-fps-laptop/`（`summary.csv` 和每個 backend 的原始 `--stats` JSON）
+- 重新量：`python scripts/measure_viewer_fps.py build-app-openmp-cuda/fog_viewer.exe results/viewer-fps-laptop`
+- 環境：Intel Core Ultra 9 275HX（24 執行緒）、RTX 5080 Laptop GPU、CUDA 13.5、Windows 11，插電，240 Hz 螢幕，vsync 開
+- 設定：`--record`，標準工作量（720 x 720、256³、step 0.0125），去掉前面的暖機 frame 後取中位數
+
+| Backend | Render | 非渲染（上傳、UI、顯示） | 一個 frame | 畫面上的 FPS |
+|---|---|---|---|---|
+| CUDA | 1.54 ms（含拷回 CPU 2.19 ms） | 1.32 ms | 3.51 ms | 240（被 240 Hz 螢幕限制，GPU 本身約 285） |
+| OpenMP 24 threads | 94.2 ms | 1.18 ms | 95.4 ms | 10.5 |
+| Serial CPU | 1241 ms | 0.85 ms | 1241 ms | 0.81 |
+
+- 顏色轉換改在 GPU 上做之後（commit `dc8daea`），非渲染時間每個 frame 只剩約 1 ms；之前 CPU 轉換每個 frame 要約 17 ms，CUDA 只能跑到約 50 FPS。
+- `--stats` 每個 frame 會多算一次 image hash，所以 `summary.csv` 裡的 `fps_stats_run` 比較低（CUDA 207）；`fps_without_hash` 比較接近錄影時畫面上的數字。
+
 ## 圖
 
 1. `1_openmp_scaling.png`：1→8 threads 接近線性（7.97x），16 threads 用到 hyper-threading 只有 10.5x
