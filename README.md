@@ -54,7 +54,7 @@ The viewer should open a fog scene with a live FPS panel. For a short smoke chec
 python3 scripts/run_viewer.py --workload preview --frames 3 --capture outputs/setup-smoke.png --stats outputs/setup-smoke.json
 ```
 
-Check that `outputs/setup-smoke.png` contains the rendered scene and `outputs/setup-smoke.json` records three frames. The clean setup check was run on macOS. Windows and Linux desktop execution still need a platform run. For terminal-only rendering or Euler, follow the [headless CPU setup](#headless-cpu-reference).
+Check that `outputs/setup-smoke.png` contains the rendered scene and `outputs/setup-smoke.json` records three frames. The clean setup check was run on macOS. The viewer was also run on Windows with an RTX 5080 Laptop GPU. Linux desktop execution was not tested. For terminal-only rendering or Euler, follow the [headless CPU setup](#headless-cpu-reference).
 
 ### Workloads
 
@@ -213,7 +213,7 @@ Applications receive a common `Image` containing **linear floating-point RGB**, 
 
 The directional source is deliberately simple. Light-path shadow marching, multiple scattering, and fluid simulation are not implemented. The headless reference is static; temporal deformation is opt-in through the viewer's scene state. The floor is only a depth cue and clips integration when it occludes the volume.
 
-The headless CLI retains a default `64^3` grid and the original `[-1,1]^3` fog box. Select `--scene layered --volume-size 256 --step-size 0.0125` for the larger layered workload. Step size is measured in world units. The viewer uses the Comparison settings above by default. The final CUDA experimental step sizes still need an Euler pilot run.
+The headless CLI retains a default `64^3` grid and the original `[-1,1]^3` fog box. Select `--scene layered --volume-size 256 --step-size 0.0125` for the larger layered workload. Step size is measured in world units. The viewer uses the Comparison settings above by default. All report experiments use step size 0.0125.
 
 ## Output and timing
 
@@ -257,7 +257,7 @@ sbatch slurm/validate.sbatch
 sbatch slurm/validate.sbatch --full   # adds the 720 x 720, 256^3 case
 ```
 
-Limits: OpenMP must match exactly (RMSE 0, max abs 0). The CUDA limits start at RMSE 1e-4 and max abs 1e-3 on linear RGB. Set them after the first CUDA pilot with `--cuda-rmse` and `--cuda-abs`, then keep them fixed. OpenMP meets its limit at every tested thread count. To include it locally, build with `-DFOG_ENABLE_OPENMP=ON` and pass that executable with `--exe`. CUDA is still in progress, so the Euler job fails on purpose until it is built.
+Limits: OpenMP must match exactly (RMSE 0, max abs 0). CUDA must stay within RMSE 1e-4 and max abs 1e-3 on linear RGB (change them with `--cuda-rmse` and `--cuda-abs`). OpenMP meets its limit at every tested thread count. In the report run at 720 x 720, the largest FP32 CUDA error was 6.3e-7 (5.6e-4 with the 8-bit grid). To include OpenMP locally, build with `-DFOG_ENABLE_OPENMP=ON` and pass that executable with `--exe`.
 
 For OpenMP thread scaling, `scripts/thread_scaling.py` times the serial baseline and each thread count with one build and checks every image against serial. `sbatch slurm/openmp_scaling.sbatch` runs the sweep on Euler in one allocation. See [docs/openmp.md](docs/openmp.md).
 
@@ -270,7 +270,7 @@ ctest --test-dir build-cmake --output-on-failure
 ./build-cmake/fog_render
 ```
 
-## Project layout and next steps
+## Project layout
 
 See the [team handoff guide](docs/team_handoff.md) for the three roles, backend integration contract, and validation and benchmark steps.
 
@@ -280,9 +280,10 @@ src/               CPU renderer, shared OpenGL presenter, desktop app, CLI, and 
 examples/          Minimal API client
 tests/             Analytical and end-to-end checks
 scripts/           Viewer launcher, PFM comparison, and PNG conversion
-slurm/             CPU reference and general benchmark templates
+slurm/             Euler jobs: validation, OpenMP scaling, report experiments, Nsight profiling
+results/           Experiment summaries and Nsight Compute results from Euler
 docs/design.md     Numerical conventions and backend contract
 docs/openmp.md     OpenMP correctness and thread scaling
 ```
 
-CUDA execution, the formal Euler sweeps, Nsight profiling, and final plots are team implementation tasks.
+`sbatch slurm/experiments.sbatch` reruns all report experiments on one node, and `sbatch slurm/nsight.sbatch` reruns the Nsight Compute profiling.
